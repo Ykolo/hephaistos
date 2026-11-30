@@ -78,7 +78,8 @@ pas les previews, et c'est voulu.
 2. Vérifier par l'enregistrement **TXT** proposé, à ajouter chez le
    registrar (Namecheap). Pas de balise HTML : elle disparaîtrait avec un
    changement de layout.
-3. *Sitemaps* → soumettre `https://<domaine canonique>/sitemap.xml`.
+3. *Sitemaps* → soumettre `https://hephaistosparis.com/sitemap.xml`. L'apex
+   est le domaine canonique ; `www` redirige en 308 (`vercel.ts`).
 4. *Paramètres → Utilisateurs* : ajouter Jules en propriétaire, et
    vérifier que les notifications par email sont actives. Search Console
    écrit d'elle-même quand le nombre de pages indexées chute ou qu'une
