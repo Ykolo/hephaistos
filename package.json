@@ -33,6 +33,7 @@
     "@upstash/ratelimit": "^2.1.0",
     "@upstash/redis": "^1.39.0",
     "@vercel/blob": "^2.8.0",
+    "@vercel/speed-insights": "^2.1.1",
     "better-auth": "^1.7.27",
     "botid": "^1.5.11",
     "class-variance-authority": "^0.7.1",

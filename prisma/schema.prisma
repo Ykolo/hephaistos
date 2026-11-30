@@ -67,11 +67,28 @@ model Product {
   components BundleComponent[] @relation("BundleParent")
   partOf     BundleComponent[] @relation("BundleChild")
 
+  /// Anciennes URL, redirigées en permanence vers la fiche (HEP-100).
+  slugHistory ProductSlugHistory[]
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   @@index([status, position])
   @@index([category])
+}
+
+/// Ancien slug d'un produit (HEP-100). Renommer une fiche ajoute une ligne :
+/// l'ancienne URL redirige en 308 vers la fiche, positions acquises et liens
+/// externes compris. Pointe vers le **produit**, pas vers le slug suivant :
+/// deux renommages successifs ne font jamais de chaîne de redirections.
+/// Un slug est soit vivant (`Product.slug`), soit ici — jamais les deux.
+model ProductSlugHistory {
+  slug      String   @id
+  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  productId String
+  createdAt DateTime @default(now())
+
+  @@index([productId])
 }
 
 model BundleComponent {

@@ -156,6 +156,15 @@ le sitemap ne liste que les produits publiés, avec leurs dates réelles, et
 suit l'admin sans redéploiement (étiquette de cache `products`). Une route
 privée ajoutée au site doit l'être aussi dans `PRIVATE_PATHS`.
 
+Les URL de fiche ne cassent jamais (HEP-100). Le slug se modifie dans
+l'admin : l'ancien part dans `ProductSlugHistory` et répond **308** vers la
+fiche, sans chaîne de redirections après plusieurs renommages. Un slug,
+vivant ou ancien, n'appartient qu'à un seul produit. Une fiche **archivée**
+répond **410** depuis le proxy (`src/server/gone-products.ts`, liste gardée
+une minute en mémoire), sous son slug actuel comme sous les anciens ; un
+brouillon reste une simple 404. Les URL n'ont pas de barre oblique finale :
+`/boutique/` redirige en 308 vers `/boutique`.
+
 ## Les tests
 
 ```bash

@@ -1,8 +1,9 @@
-import { notFound } from "next/navigation";
+import { notFound, permanentRedirect } from "next/navigation";
 import type { Metadata } from "next";
 import { ProductDetail } from "@/components/product-detail";
 import { productMetadata } from "@/lib/metadata";
-import { getProductBySlug, getProducts, getProductSlugs } from "@/server/catalog";
+import { routes } from "@/lib/routes";
+import { getProductBySlug, getProductPath, getProducts, getProductSlugs } from "@/server/catalog";
 
 /**
  * Le segment s'appelle `[id]` pour ne pas casser les liens existants, mais la
@@ -41,7 +42,14 @@ export default async function ProductPage({
     getProducts(),
   ]);
 
-  if (!product) notFound();
+  if (!product) {
+    // Ancien slug d'une fiche renommée : 308 vers l'adresse actuelle
+    // (HEP-100). Une fiche archivée répond 410 depuis le proxy ; si elle
+    // arrive jusqu'ici (cache du proxy pas encore rafraîchi), c'est une 404.
+    const path = await getProductPath(id);
+    if (path.status === "moved") permanentRedirect(routes.product(path.slug));
+    notFound();
+  }
 
   return (
     <ProductDetail
