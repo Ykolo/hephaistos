@@ -282,14 +282,17 @@ export async function startCheckout(
 
   const coupon =
     order.discountCents > 0
-      ? await gateway.createCoupon(couponParams(order), `coupon:${idempotencyKey}`)
+      ? await gateway.createCoupon(couponParams(order), `coupon:${order.id}`)
       : null;
 
-  // La clé porte l'ancre : même ancre, mêmes paramètres, même session.
+  // Clé Stripe = commande + ancre : même commande et même ancre, mêmes
+  // paramètres, même session. Surtout pas la clé du panier : après une
+  // expiration (HEP-59), le même panier donne une **nouvelle** commande, et
+  // Stripe rendrait l'ancienne session — mise en cache 24 h sous cette clé.
   const anchor = sessionAnchor(order.createdAt, Date.now());
   const session = await gateway.createSession(
     buildSessionParams({ order, origin: input.origin, couponId: coupon?.id ?? null, anchor, cartId }),
-    `checkout:${idempotencyKey}:${anchor}`,
+    `checkout:${order.id}:${anchor}`,
   );
   if (!session.url) throw new Error(`checkout: session ${session.id} sans URL.`);
 
