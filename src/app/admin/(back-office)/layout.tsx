@@ -41,6 +41,9 @@ async function AdminGate({ children }: { children: React.ReactNode }) {
           </span>
         </div>
         <nav className="flex flex-wrap gap-5 text-[13px]">
+          <Link href={adminRoutes.dashboard} className="underline underline-offset-4">
+            Tableau de bord
+          </Link>
           <Link href={adminRoutes.orders} className="underline underline-offset-4">
             Commandes
           </Link>

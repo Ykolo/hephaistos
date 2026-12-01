@@ -35,6 +35,13 @@ export const accountRoutes = {
  * chrome du site, hors `<Suspense>` — bloquant pour toute la page.
  */
 export const adminRoutes = {
+  /** Tableau de bord (HEP-79) : l'accueil de l'administration. */
+  dashboard: "/admin",
+  preorders: "/admin/precommandes",
+  messages: "/admin/messages",
+  product: (slug: string) => `/admin/produits/${encodeURIComponent(slug)}`,
+  /** La pile « à expédier » de l'écran Commandes. */
+  toShip: "/admin/commandes?quick=a-expedier",
   login: "/admin/connexion",
   security: "/admin/securite",
   auditLog: "/admin/journal",

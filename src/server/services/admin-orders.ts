@@ -96,7 +96,7 @@ const AWAITING_SHIPMENT: OrderStatus[] = ["PAID", "PREPARING"];
  * Une précommande **sans** date reste dans la pile : c'est une anomalie
  * (la date est obligatoire), et une anomalie doit se voir, pas disparaître.
  */
-function quickFilterWhere(quick: QuickFilter, now: Date): Prisma.OrderWhereInput {
+export function quickFilterWhere(quick: QuickFilter, now: Date): Prisma.OrderWhereInput {
   const today = parisDay(now);
   switch (quick) {
     case "a-expedier":
@@ -186,7 +186,7 @@ function sortOf(search: OrderSearch): Prisma.SortOrder {
 // --- Liste --------------------------------------------------------------------
 
 /** Nom porté sur l'adresse figée, lu prudemment : c'est du JSON. */
-function customerName(address: Prisma.JsonValue): string | null {
+export function customerName(address: Prisma.JsonValue): string | null {
   if (!address || typeof address !== "object" || Array.isArray(address)) return null;
   const { firstName, lastName } = address as Record<string, unknown>;
   const name = [firstName, lastName].filter((p) => typeof p === "string" && p).join(" ");
