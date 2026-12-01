@@ -1,13 +1,15 @@
-import { notFound } from "next/navigation";
+import { notFound, permanentRedirect } from "next/navigation";
 import type { Metadata } from "next";
 import { ProductDetail } from "@/components/product-detail";
 import { productMetadata } from "@/lib/metadata";
+import { routes } from "@/lib/routes";
 import { JsonLd } from "@/components/json-ld";
 import { canonicalOrigin } from "@/lib/seo";
 import { productBreadcrumbJsonLd, productJsonLd } from "@/lib/seo/jsonld";
 import {
   getPriceValidUntil,
   getProductBySlug,
+  getProductPath,
   getProductRating,
   getProducts,
   getProductSlugs,
@@ -52,7 +54,14 @@ export default async function ProductPage({
     getPriceValidUntil(),
   ]);
 
-  if (!product) notFound();
+  if (!product) {
+    // Ancien slug d'une fiche renommée : 308 vers l'adresse actuelle
+    // (HEP-100). Une fiche archivée répond 410 depuis le proxy ; si elle
+    // arrive jusqu'ici (cache du proxy pas encore rafraîchi), c'est une 404.
+    const path = await getProductPath(id);
+    if (path.status === "moved") permanentRedirect(routes.product(path.slug));
+    notFound();
+  }
 
   // Le JSON-LD part du **même** objet `product` que la fiche affichée
   // (HEP-99) : prix et disponibilité ne peuvent pas diverger de l'écran.

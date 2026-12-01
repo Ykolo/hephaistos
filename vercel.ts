@@ -165,12 +165,31 @@ export const config: VercelConfig = {
     },
   ],
 
-  // À FAIRE (HEP-32) : redirection apex ↔ www.
-  // La direction n'est pas tranchée et le choix engage les canoniques SEO
-  // (lot 13), le périmètre du certificat et le domaine des cookies. Une règle
-  // posée au hasard ici produirait soit une boucle de redirection, soit un
-  // changement d'URL après indexation. À arbitrer avec Jules, puis à déclarer
-  // dans les réglages de domaine du projet Vercel.
+  redirects: [
+    {
+      /**
+       * Une seule version du domaine : l'**apex** (décision HEP-100).
+       * `www.hephaistosparis.com` répond 308 vers la même page sur
+       * `hephaistosparis.com`, chemin et paramètres compris.
+       *
+       * Pas de boucle possible : la règle ne vise que l'hôte `www`. Les
+       * canoniques (`canonicalOrigin`) sont ramenées à l'apex côté code, et
+       * les cookies de session, posés sans `Domain`, ne vivent que sur
+       * l'apex.
+       *
+       * Versionnée ici pour être relue en revue. Au rattachement du domaine
+       * (HEP-87), déclarer aussi `www` dans les réglages de domaine Vercel
+       * avec « Redirect to hephaistosparis.com » (308) : la redirection est
+       * alors servie avant même le routage, et le certificat couvre `www`.
+       *
+       * ⚠️ Chaînes littérales : Vercel lit ce fichier sans l'exécuter.
+       */
+      source: "/:path*",
+      has: [{ type: "host", value: "www.hephaistosparis.com" }],
+      destination: "https://hephaistosparis.com/:path*",
+      permanent: true,
+    },
+  ],
 };
 
 export default config;

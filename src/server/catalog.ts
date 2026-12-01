@@ -4,8 +4,10 @@ import {
   findPublishedProductBySlug,
   listPublishedProducts,
   listPublishedSlugs,
+  resolveProductPath,
   publishedRatingSummary,
   sitemapSource,
+  type ProductPathStatus,
 } from "./services/catalog";
 import type { ProductView } from "@/lib/products";
 import { defaultPriceValidUntil, type RatingSummary } from "@/lib/seo/jsonld";
@@ -66,6 +68,18 @@ export async function getPriceValidUntil(): Promise<string> {
   "use cache";
   cacheLife("days");
   return defaultPriceValidUntil(new Date());
+}
+
+/**
+ * Ce que devient l'URL d'une fiche introuvable sous ce slug (HEP-100) :
+ * ancien slug à rediriger, fiche archivée, ou rien du tout. Étiqueté comme
+ * le catalogue : un renommage dans l'admin redirige dès la requête suivante.
+ */
+export async function getProductPath(slug: string): Promise<ProductPathStatus> {
+  "use cache";
+  cacheTag(catalogTags.all, catalogTags.product(slug));
+  cacheLife("hours");
+  return resolveProductPath(db, slug);
 }
 
 /**
