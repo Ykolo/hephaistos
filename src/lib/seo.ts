@@ -44,12 +44,24 @@ type Env = Record<string, string | undefined>;
  * `NEXT_PUBLIC_SITE_URL` d'abord, sauf s'il vaut localhost sur Vercel (une
  * valeur de `.env.example` recopiée telle quelle) ; sinon le domaine de
  * production que Vercel connaît.
+ *
+ * Le domaine de la marque est toujours ramené à l'**apex** (décision HEP-100) :
+ * `www.hephaistosparis.com` redirige en 308 (`vercel.ts`), et une variable
+ * mal recopiée ne doit pas produire des canoniques qui pointent sur une
+ * redirection.
  */
 export function canonicalOrigin(env: Env = process.env): string {
   const explicit = env.NEXT_PUBLIC_SITE_URL?.trim().replace(/\/+$/, "");
-  if (explicit && !(env.VERCEL && explicit.includes("localhost"))) return explicit;
-  if (env.VERCEL_PROJECT_PRODUCTION_URL) return `https://${env.VERCEL_PROJECT_PRODUCTION_URL}`;
+  if (explicit && !(env.VERCEL && explicit.includes("localhost"))) return toApex(explicit);
+  if (env.VERCEL_PROJECT_PRODUCTION_URL) return toApex(`https://${env.VERCEL_PROJECT_PRODUCTION_URL}`);
   return "http://localhost:3000";
+}
+
+/** Domaine canonique de la marque : l'apex, sans `www` (HEP-100). */
+export const CANONICAL_HOST = "hephaistosparis.com";
+
+function toApex(origin: string): string {
+  return origin.replace(`//www.${CANONICAL_HOST}`, `//${CANONICAL_HOST}`);
 }
 
 /**

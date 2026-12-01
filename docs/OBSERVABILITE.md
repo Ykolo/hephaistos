@@ -65,6 +65,38 @@ Alerte par email + SMS après 2 échecs consécutifs.
 URL `*.vercel.app` sont derrière Vercel Authentication et répondent 401 à une
 sonde externe.
 
+### Indexation et performance (HEP-100)
+
+Tout est à poser **après** la bascule du domaine (HEP-87) : Google ne voit
+pas les previews, et c'est voulu.
+
+**Search Console**
+
+1. Ajouter une propriété de type **Domaine** (`hephaistosparis.com`) : elle
+   couvre apex, `www`, `http` et `https` d'un coup — on verra ainsi la
+   variante qui redirige comme celle qui répond.
+2. Vérifier par l'enregistrement **TXT** proposé, à ajouter chez le
+   registrar (Namecheap). Pas de balise HTML : elle disparaîtrait avec un
+   changement de layout.
+3. *Sitemaps* → soumettre `https://hephaistosparis.com/sitemap.xml`. L'apex
+   est le domaine canonique ; `www` redirige en 308 (`vercel.ts`).
+4. *Paramètres → Utilisateurs* : ajouter Jules en propriétaire, et
+   vérifier que les notifications par email sont actives. Search Console
+   écrit d'elle-même quand le nombre de pages indexées chute ou qu'une
+   nouvelle erreur d'exploration apparaît : c'est l'alerte de couverture.
+5. Une semaine après : *Pages* ne doit montrer ni « Erreur serveur (5xx) »
+   ni « Introuvable (404) » sur des URL que le site publie. Les 410 des
+   fiches archivées et les redirections 308 des anciens slugs y figurent
+   normalement, dans « Exclues ».
+
+**Speed Insights**
+
+Le composant est en place dans le layout ; il reste à l'activer : projet
+Vercel → *Speed Insights* → *Enable*. Les Core Web Vitals s'y lisent par
+route : surveiller `/produit/[id]` en premier (LCP sous 2,5 s, CLS sous 0,1,
+INP sous 200 ms, au 75ᵉ centile). Sans cookie ni identifiant : pas de
+consentement requis.
+
 ### Échec d'envoi Resend
 
 Couvert par le canal `email` dès que HEP-66 appellera `captureCritical`.

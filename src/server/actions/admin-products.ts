@@ -14,7 +14,6 @@ import {
   setBundleComposition,
   upsertProduct,
 } from "../services/catalog";
-import { ActionError } from "../errors";
 
 /**
  * Écritures du catalogue depuis l'administration (HEP-39).
@@ -32,25 +31,10 @@ export const saveProduct = formAction(
   async (input) => {
     const { actorId } = await requireAdminAction();
 
-    // Le slug est l'URL publique du produit : le changer casse les liens
-    // existants et les positions acquises en référencement. On l'autorise à
-    // la création, on le fige ensuite.
-    if (input.id) {
-      const current = await db.product.findUnique({
-        where: { id: input.id },
-        select: { slug: true },
-      });
-      if (current && current.slug !== input.slug) {
-        throw new ActionError(
-          "VALIDATION",
-          "L'identifiant d'URL ne peut plus être modifié : les liens et le référencement en dépendent.",
-          { slug: "Modification impossible après création." },
-        );
-      }
-    }
-
+    // Le slug est l'URL publique du produit. Il reste modifiable : l'ancien
+    // part dans `ProductSlugHistory` et redirige en 308 vers la fiche
+    // (HEP-100), si bien qu'aucun lien existant ne casse.
     const { id, preorderShipsAt, ...rest } = input;
-    void id;
 
     const data = {
       ...rest,
@@ -63,11 +47,19 @@ export const saveProduct = formAction(
           : null,
     };
 
-    const result = await upsertProduct(db, data, actorId);
+    // Une transaction : le produit renommé et son ancienne URL apparaissent
+    // ensemble, ou pas du tout — jamais une fiche renommée sans redirection.
+    const result = await db.$transaction((tx) => upsertProduct(tx, data, actorId, id));
 
     invalidateCatalog(input.slug);
+    if (result.previousSlug) invalidateCatalog(result.previousSlug);
 
-    return { id: result.id, slug: input.slug, created: result.created };
+    return {
+      id: result.id,
+      slug: input.slug,
+      created: result.created,
+      previousSlug: result.previousSlug,
+    };
   },
   { name: "admin.product.save" },
 );

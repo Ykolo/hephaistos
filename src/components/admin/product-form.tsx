@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
 import { saveProduct } from "@/server/actions/admin-products";
 import { formatPricePer100ml } from "@/lib/format";
 
@@ -46,6 +47,7 @@ export function ProductForm({ initial }: { initial: Values }) {
   const [formError, setFormError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [pending, startTransition] = useTransition();
+  const router = useRouter();
 
   const set = (key: keyof Values) => (value: string) => {
     setValues((v) => ({ ...v, [key]: value }));
@@ -73,6 +75,11 @@ export function ProductForm({ initial }: { initial: Values }) {
         setFields({});
         setFormError(null);
         setSaved(true);
+        // L'écran d'édition est adressé par le slug : après un renommage,
+        // l'ancienne adresse ne désigne plus la fiche.
+        if (result.data.previousSlug) {
+          router.replace(`/admin/produits/${result.data.slug}`);
+        }
         return;
       }
       setFields(result.fields ?? {});
@@ -137,13 +144,15 @@ export function ProductForm({ initial }: { initial: Values }) {
           name="slug"
           className={field}
           value={values.slug}
-          readOnly={Boolean(values.id)}
           onChange={(e) => set("slug")(e.target.value)}
           aria-invalid={Boolean(fields.slug)}
+          aria-describedby={initial.id ? "slug-help" : undefined}
         />
-        {values.id && (
-          <span className="mt-1 block text-[11.5px] text-muted-ink">
-            Figé après création : les liens et le référencement en dépendent.
+        {initial.id && (
+          <span id="slug-help" className="mt-1 block text-[11.5px] text-muted-ink">
+            {values.slug.trim().toLowerCase() !== initial.slug
+              ? `L'adresse /produit/${initial.slug} redirigera vers la nouvelle, en permanence.`
+              : "Le modifier est possible : l'ancienne adresse redirigera vers la nouvelle."}
           </span>
         )}
         <Err id="slug-error" message={fields.slug} />
