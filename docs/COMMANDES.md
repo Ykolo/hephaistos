@@ -357,9 +357,24 @@ réservations, crée la commande `PENDING` via `placeOrder`, puis la session
 Stripe — `line_items` construits depuis la commande, somme vérifiée au centime,
 remise en coupon, `metadata.orderId` sur la session et le PaymentIntent.
 Double clic : une commande (`placeOrder`), une session (même `Idempotency-Key`,
-même `expires_at`). Restent le compte (HEP-57) et le webhook (HEP-59), seul à
-passer la commande en `PAID`, décrémenter le stock et vider le panier ;
-`cancelOrder` attend toujours sa fonction de remboursement.
+même `expires_at`).
+
+Le webhook (HEP-59, `POST /api/stripe/webhook` →
+`src/server/services/payment-webhook.ts`) est le **seul** à confirmer un
+paiement. Signature vérifiée sur le corps brut ; l'identifiant d'événement est
+inséré dans la même transaction que son traitement (`StripeEvent`, `ON
+CONFLICT DO NOTHING`) : un rejeu ne refait rien, un échec annule tout et
+laisse Stripe retenter. `checkout.session.completed` (ou
+`async_payment_succeeded`) passe la commande en `PAID`, vend le stock (trié,
+coffrets décomposés), consomme le code promo, numérote la facture et retire
+les articles du panier. En rupture, la vente passe quand même en stock
+négatif, la commande est marquée et l'alerte part — le client est déjà
+débité. `checkout.session.expired` annule la commande et libère sa clé
+d'idempotence. Mails et alertes partent **après** la réponse à Stripe.
+
+Restent le compte Stripe (HEP-57), les remboursements et contestations
+(HEP-60 — une contestation déclenche déjà une alerte), la facture PDF
+(HEP-61) et les gabarits de mail (HEP-66).
 
 L'envoi réel des mails vient avec HEP-66 ; aujourd'hui le moteur nomme les
 gabarits sans les envoyer. Le moteur de codes promo est HEP-75 : `computeTotals`

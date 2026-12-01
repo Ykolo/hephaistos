@@ -359,6 +359,45 @@ export async function prepareCartForCheckout(
   return { cartId: cart.id };
 }
 
+/**
+ * Retire du panier ce qu'une commande payée vient d'acheter (HEP-59).
+ *
+ * Appelé par le webhook : le client a pu fermer son navigateur, la page de
+ * retour ne passera jamais. Seuls les produits **de la commande** partent — un
+ * article ajouté dans un autre onglet pendant le paiement reste — avec la
+ * réservation tracée comme libérée : la vente a pris le relais. Le code promo
+ * consommé part aussi, sinon il resterait posé pour la commande suivante.
+ *
+ * `touch` change `updatedAt`, donc la clé d'idempotence : la prochaine
+ * commande de ce panier est bien une nouvelle commande.
+ */
+export async function removeOrderedItems(
+  db: Tx,
+  cartId: string,
+  order: { productIds: readonly string[]; discountCode: string | null },
+): Promise<void> {
+  const cart = await db.cart.findUnique({ where: { id: cartId }, select: { id: true, discountCode: true } });
+  if (!cart) return;
+
+  const items = await db.cartItem.findMany({
+    where: { cartId, productId: { in: [...order.productIds] } },
+    select: { id: true, qty: true, productId: true, reservedUntil: true },
+  });
+  await db.cartItem.deleteMany({ where: { id: { in: items.map((i) => i.id) } } });
+
+  const now = new Date();
+  for (const item of items) {
+    if (item.reservedUntil && item.reservedUntil > now) {
+      await recordReservation(db, item.productId, item.qty, "RELEASE", cartId);
+    }
+  }
+
+  if (order.discountCode && cart.discountCode === order.discountCode) {
+    await db.cart.update({ where: { id: cartId }, data: { discountCode: null } });
+  }
+  await touch(db, cartId);
+}
+
 export async function releaseExpiredReservations(
   db: Tx,
 ): Promise<{ released: number; units: number }> {

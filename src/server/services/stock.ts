@@ -142,6 +142,29 @@ export async function decrementStock(
 }
 
 /**
+ * Sortie de stock **sans condition**, réservée au webhook de paiement (HEP-59).
+ *
+ * Le seul cas où vendre sous zéro est juste : le client est **déjà débité**
+ * et le dernier flacon est parti entre la session et le paiement. Refuser la
+ * vente ne rendrait pas l'argent ; elle est donc enregistrée, le stock devient
+ * négatif — des flacons dus, comme une précommande — et l'appelant alerte.
+ * Le mouvement `SALE` permet à une annulation de rendre exactement ce qui a
+ * été pris.
+ */
+export async function oversellStock(tx: Tx, change: StockChange): Promise<StockResult> {
+  if (change.qty <= 0) {
+    throw new ActionError("VALIDATION", "La quantité doit être supérieure à zéro.");
+  }
+  const updated = await tx.product.update({
+    where: { id: change.productId },
+    data: { stock: { decrement: change.qty } },
+    select: { stock: true },
+  });
+  await recordMovement(tx, change, -change.qty);
+  return { remaining: updated.stock, crossedLowStockThreshold: false };
+}
+
+/**
  * Entrée de stock — réassort, annulation, remboursement.
  *
  * Aucune condition à vérifier : ajouter du stock ne peut pas échouer par

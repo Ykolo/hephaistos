@@ -106,7 +106,8 @@ describe("le montant débité", () => {
     expect(charged).toBe(4590);
     expect(order.totalCents).toBe(4590);
     expect(order.stripeSessionId).toBe("cs_test_1");
-    expect(params.metadata).toEqual({ orderId: order.id, orderNumber: order.number });
+    expect(params.metadata).toMatchObject({ orderId: order.id, orderNumber: order.number });
+    expect(params.metadata?.cartId).toBeTruthy();
     expect(result.url).toBe("https://checkout.stripe.test/1");
   });
 
