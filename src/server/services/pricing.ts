@@ -37,7 +37,8 @@ export type PricingLine = {
   unitPriceCents: number;
   /**
    * `false` : la ligne est déjà en promotion directe (HEP-76) et un code promo
-   * ne s'y ajoute pas — non cumulables par défaut. Absent = remisable.
+   * ne s'y ajoute pas — non cumulables, décision commerciale actée (HEP-76).
+   * Absent = remisable.
    */
   discountable?: boolean;
 };

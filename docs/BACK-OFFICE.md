@@ -134,7 +134,8 @@ deux cas elle reste dans l'historique, parce qu'elle a été (ou aurait été) u
 prix pratiqué.
 
 **Promotion et code promo ne se cumulent pas** : un code ne réduit que les
-articles au prix normal. C'est le choix par défaut — à confirmer.
+articles au prix normal. C'est une décision commerciale prise (décembre 2026),
+pas un réglage : la changer demande une modification du site.
 
 ### Les photos
 
