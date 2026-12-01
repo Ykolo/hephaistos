@@ -12,19 +12,19 @@ import { ORDER_STATUS_LABEL } from "@/lib/order-status";
 
 type SettableStatus = (typeof ADMIN_SETTABLE_STATUSES)[number];
 
-const field =
+export const field =
   "w-full border border-line-strong bg-transparent px-3 py-2 text-[14px] outline-none focus:border-ink";
-const label = "mb-1.5 block text-[11px] uppercase tracking-[.12em] text-muted-ink";
-const primary =
+export const label = "mb-1.5 block text-[11px] uppercase tracking-[.12em] text-muted-ink";
+export const primary =
   "cursor-pointer border border-ink bg-ink px-6 py-[10px] text-[11.5px] font-semibold uppercase tracking-[.16em] text-white transition-colors hover:bg-paper hover:text-ink disabled:cursor-not-allowed disabled:opacity-50";
-const secondary =
+export const secondary =
   "cursor-pointer border border-ink px-6 py-[10px] text-[11.5px] font-semibold uppercase tracking-[.16em] text-ink transition-colors hover:bg-ink hover:text-white disabled:cursor-not-allowed disabled:opacity-50";
-const heading = "m-0 mb-3 text-[12px] font-semibold uppercase tracking-[.14em]";
+export const heading = "m-0 mb-3 text-[12px] font-semibold uppercase tracking-[.14em]";
 
 type Result = { ok: true } | { ok: false; message: string };
 
 /** Lance une action, puis recharge la fiche : le journal doit refléter l'écriture. */
-function useOrderMutation() {
+export function useOrderMutation() {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
@@ -40,7 +40,7 @@ function useOrderMutation() {
   return { pending, feedback, run };
 }
 
-function Feedback({ value }: { value: { ok: boolean; text: string } | null }) {
+export function Feedback({ value }: { value: { ok: boolean; text: string } | null }) {
   if (!value) return null;
   return (
     <p
@@ -173,20 +173,19 @@ export function OrderCancelForm({
 
   return (
     <section className="border border-line p-4">
-      <h3 className={heading}>Annuler ou rembourser</h3>
+      <h3 className={heading}>Annuler</h3>
 
       {!cancelable ? (
         <p className="m-0 text-[12.5px] text-muted-ink">
           {shipped
-            ? "Cette commande est partie : elle ne s'annule plus, elle passe par une demande de retour."
+            ? "Cette commande est partie : elle ne s'annule plus. Un retour se rembourse ci-dessous."
             : "Cette commande est close."}
         </p>
       ) : paid ? (
         <p className="m-0 text-[12.5px] leading-[1.6] text-muted-ink">
-          Commande encaissée : l&apos;annuler exige de rembourser le client. Le
-          remboursement depuis cet écran arrive avec le branchement Stripe
-          (HEP-60) — d&apos;ici là, rien n&apos;est annulé sans que l&apos;argent
-          soit rendu.
+          Commande encaissée : elle ne s&apos;annule pas sans rendre l&apos;argent.
+          Remboursez-la en entier (« Rembourser » ci-dessous) : elle passe alors
+          « remboursée ». La remise en stock se fait à part.
         </p>
       ) : (
         <div className="grid gap-3">
@@ -213,10 +212,6 @@ export function OrderCancelForm({
           </button>
         </div>
       )}
-
-      <button type="button" className={`${secondary} mt-4`} disabled title="Arrive avec HEP-60">
-        Rembourser — bientôt
-      </button>
       <Feedback value={feedback} />
     </section>
   );

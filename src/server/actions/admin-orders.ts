@@ -2,6 +2,10 @@
 
 import {
   cancelOrderSchema,
+  disputeEvidenceSchema,
+  refundOrderSchema,
+  restockOrderSchema,
+  retryRefundSchema,
   changeOrderStatusSchema,
   orderNoteSchema,
 } from "@/lib/validation/admin-order";
@@ -10,6 +14,9 @@ import { db } from "../db";
 import { requireAdminAction } from "../admin-guard";
 import { recordAdminWrite } from "../audit";
 import { cancelOrder, setInternalNote, transitionOrder } from "../services/orders";
+import { paymentGateway } from "../payment-gateways";
+import { submitDisputeEvidence } from "../services/disputes";
+import { requestRefund, restockOrderLines, retryRefund } from "../services/refunds";
 
 /**
  * Écritures sur une commande depuis l'administration (HEP-56).
@@ -84,4 +91,50 @@ export const cancelOrderFromAdmin = action(
     return { restocked: result.restocked.length };
   },
   { name: "admin.order.cancel" },
+);
+
+// --- Remboursements, remise en stock, contestations (HEP-60) ----------------
+
+/**
+ * Remboursement depuis la fiche. Le service réserve le montant sous verrou,
+ * appelle Stripe, et rend la main : l'état n'est écrit qu'à la confirmation
+ * du webhook. `AuditLog` et `OrderEvent` sont écrits par le service, dans la
+ * transaction de réservation.
+ */
+export const refundOrderFromAdmin = action(
+  refundOrderSchema,
+  async (input) => {
+    const admin = await currentAdmin();
+    return requestRefund(db, paymentGateway(), { ...input, actor: admin });
+  },
+  { name: "admin.order.refund" },
+);
+
+export const retryRefundFromAdmin = action(
+  retryRefundSchema,
+  async ({ refundId }) => {
+    const admin = await currentAdmin();
+    return retryRefund(db, paymentGateway(), { refundId, actor: admin });
+  },
+  { name: "admin.order.refund-retry" },
+);
+
+/** Remise en stock, à part du remboursement : jamais automatique après livraison. */
+export const restockOrderFromAdmin = action(
+  restockOrderSchema,
+  async ({ orderId, lines, note }) => {
+    const admin = await currentAdmin();
+    const restocked = await db.$transaction((tx) => restockOrderLines(tx, { orderId, lines, note, actor: admin }));
+    return { units: restocked.reduce((n, r) => n + r.qty, 0) };
+  },
+  { name: "admin.order.restock" },
+);
+
+export const submitDisputeEvidenceFromAdmin = action(
+  disputeEvidenceSchema,
+  async ({ disputeId, evidence }) => {
+    const admin = await currentAdmin();
+    return submitDisputeEvidence(db, paymentGateway(), { disputeId, evidence, actor: admin });
+  },
+  { name: "admin.order.dispute-evidence" },
 );

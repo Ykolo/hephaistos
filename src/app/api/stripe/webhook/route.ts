@@ -1,8 +1,8 @@
 import { after } from "next/server";
 import { db } from "@/server/db";
 import { captureCritical } from "@/server/observability";
-import { sendOrderEmail } from "@/server/order-emails";
-import { handleStripeEvent, type WebhookEffect } from "@/server/services/payment-webhook";
+import { runWebhookEffects } from "@/server/webhook-effects";
+import { handleStripeEvent } from "@/server/services/payment-webhook";
 import { verifyStripeEvent } from "@/server/stripe";
 
 /**
@@ -44,21 +44,6 @@ export async function POST(request: Request) {
     return Response.json({ error: "traitement impossible" }, { status: 500 });
   }
 
-  after(() => runEffects(outcome.effects, event.id));
+  after(() => runWebhookEffects(outcome.effects, event.id));
   return Response.json({ received: true, status: outcome.status });
-}
-
-async function runEffects(effects: WebhookEffect[], eventId: string): Promise<void> {
-  for (const effect of effects) {
-    if (effect.kind === "alert") {
-      captureCritical("stripe-webhook", new Error(effect.message), {
-        eventId,
-        ...(effect.orderId ? { orderId: effect.orderId } : {}),
-      });
-      continue;
-    }
-    // `sendEmail` alerte déjà sur son propre échec (canal `email`) ; la
-    // commande, elle, est enregistrée quoi qu'il arrive.
-    await sendOrderEmail(effect.orderId, effect.template).catch(() => undefined);
-  }
 }

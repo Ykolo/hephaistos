@@ -1,0 +1,34 @@
+import { captureCritical } from "./observability";
+import { sendOrderEmail } from "./order-emails";
+import { sendDisputeAlertEmail, sendRefundEmail } from "./refund-emails";
+import type { WebhookEffect } from "./services/payment-webhook";
+
+/**
+ * Effets d'un événement Stripe, lancés **après** la réponse (HEP-59) : mails
+ * et alertes. Partagé par la route du webhook et par la simulation locale des
+ * remboursements (`payment-gateways.ts`).
+ *
+ * Chaque effet est isolé : un mail qui échoue n'empêche pas l'alerte suivante.
+ * `sendEmail` alerte déjà sur son propre échec (canal `email`).
+ */
+export async function runWebhookEffects(effects: WebhookEffect[], eventId: string): Promise<void> {
+  for (const effect of effects) {
+    switch (effect.kind) {
+      case "alert":
+        captureCritical("stripe-webhook", new Error(effect.message), {
+          eventId,
+          ...(effect.orderId ? { orderId: effect.orderId } : {}),
+        });
+        break;
+      case "email":
+        await sendOrderEmail(effect.orderId, effect.template).catch(() => undefined);
+        break;
+      case "refund-email":
+        await sendRefundEmail(effect.refundId).catch(() => undefined);
+        break;
+      case "dispute-email":
+        await sendDisputeAlertEmail(effect.disputeId).catch(() => undefined);
+        break;
+    }
+  }
+}

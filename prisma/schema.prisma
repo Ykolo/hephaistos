@@ -290,6 +290,8 @@ model Order {
   invoice     Invoice?
   returns     ReturnRequest[]
   redemptions DiscountRedemption[]
+  refunds     Refund[]
+  disputes    Dispute[]
 
   createdAt DateTime  @default(now())
   paidAt    DateTime?
@@ -375,6 +377,95 @@ model Invoice {
   totalCents Int
   vatCents   Int
   issuedAt   DateTime @default(now())
+
+  creditNotes CreditNote[]
+}
+
+/// Remboursement (HEP-60), demandé depuis l'administration — jamais depuis
+/// Stripe, sinon la base et Stripe divergent sans bruit.
+///
+/// Le montant est **réservé** à la création (`PENDING`), sous verrou de la
+/// commande : deux remboursements simultanés ne peuvent jamais dépasser ce
+/// qui a été payé. Seul le webhook (`charge.refunded`, `refund.*`) le fait
+/// passer `SUCCEEDED` ; un échec Stripe le passe `FAILED` et libère la
+/// réservation.
+model Refund {
+  id             String       @id @default(uuid())
+  order          Order        @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  orderId        String
+  amountCents    Int
+  /// Part du port incluse dans `amountCents`.
+  shippingCents  Int          @default(0)
+  /// `lines` | `full` | `amount` | `external` (fait hors du tableau de bord).
+  mode           String
+  /// Lignes remboursées : `[{ orderItemId, qty, amountCents }]`.
+  lines          Json?
+  reason         String
+  status         RefundStatus @default(PENDING)
+  /// Transmise à Stripe en `Idempotency-Key` : un double clic ne rembourse pas deux fois.
+  idempotencyKey String       @unique
+  stripeRefundId String?      @unique
+  failureReason  String?
+  actorId        String?
+  createdAt      DateTime     @default(now())
+  settledAt      DateTime?
+
+  creditNote CreditNote?
+
+  @@index([orderId, status])
+}
+
+/// Compteur des avoirs, une ligne par exercice — même mécanique que
+/// `InvoiceCounter` : série continue et sans trou.
+model CreditNoteCounter {
+  year       Int      @id
+  lastNumber Int      @default(0)
+  updatedAt  DateTime @updatedAt
+}
+
+/// Avoir (HEP-60), émis quand Stripe confirme le remboursement et rattaché à
+/// la facture d'origine. Numéro tiré de `next_credit_note_number()`.
+model CreditNote {
+  id          String   @id @default(uuid())
+  number      String   @unique // AV-2026-000001
+  invoice     Invoice  @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+  invoiceId   String
+  refund      Refund   @relation(fields: [refundId], references: [id], onDelete: Restrict)
+  refundId    String   @unique
+  /// Vendeur figé à l'émission, comme la facture.
+  seller      Json
+  /// Lignes figées : `[{ description, sku, qty, unitCents, totalCents }]`.
+  lines       Json
+  adjustments Json
+  totalCents  Int
+  vatCents    Int
+  issuedAt    DateTime @default(now())
+
+  @@index([invoiceId])
+}
+
+/// Contestation de paiement (HEP-60). Un délai de réponse court dès
+/// `charge.dispute.created` : l'alerte part le jour même.
+model Dispute {
+  id                  String    @id @default(uuid())
+  order               Order?    @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  orderId             String?
+  stripeDisputeId     String    @unique
+  stripeChargeId      String?
+  amountCents         Int
+  currency            String    @default("eur")
+  reason              String
+  /// Statut Stripe tel quel : `needs_response`, `under_review`, `won`, `lost`…
+  status              String
+  evidenceDueBy       DateTime?
+  /// Preuves envoyées, telles que transmises à Stripe.
+  evidence            Json?
+  evidenceSubmittedAt DateTime?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  @@index([orderId])
+  @@index([status])
 }
 
 /// Idempotence du webhook Stripe : l'insertion précède le traitement.
@@ -769,6 +860,12 @@ enum OrderStatus {
   CANCELED
   REFUNDED
   PARTIALLY_REFUNDED
+}
+
+enum RefundStatus {
+  PENDING
+  SUCCEEDED
+  FAILED
 }
 
 enum ShippingMethod {

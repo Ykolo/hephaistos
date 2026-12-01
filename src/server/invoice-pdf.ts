@@ -120,9 +120,15 @@ const COL = {
   end: A4.width - MARGIN,
 };
 
+/**
+ * Rendu d'une facture — ou d'un avoir (HEP-60), qui a la même forme : seuls
+ * le titre, les références de l'en-tête et l'intitulé du client changent.
+ */
 export async function renderInvoicePdf(doc: InvoiceDocument): Promise<Uint8Array> {
   const pdf = await PDFDocument.create();
-  pdf.setTitle(`Facture ${doc.number}`);
+  const title = doc.title ?? "FACTURE";
+  const name = title.charAt(0) + title.slice(1).toLowerCase();
+  pdf.setTitle(`${name} ${doc.number}`);
   pdf.setAuthor(winAnsi(doc.seller.name));
   pdf.setSubject(`Commande ${doc.orderNumber}`);
   pdf.setCreator("Héphaïstos");
@@ -132,11 +138,11 @@ export async function renderInvoicePdf(doc: InvoiceDocument): Promise<Uint8Array
     regular: await pdf.embedFont(StandardFonts.Helvetica),
     bold: await pdf.embedFont(StandardFonts.HelveticaBold),
   };
-  const w = new Writer(pdf, fonts, `Facture ${doc.number} (suite)`);
+  const w = new Writer(pdf, fonts, `${name} ${doc.number} (suite)`);
 
   // --- En-tête : vendeur à gauche, références à droite ---------------------
   w.text(doc.seller.name, { size: 14, bold: true });
-  w.text("FACTURE", { x: COL.unit, size: 14, bold: true, align: "right", width: COL.end - COL.unit });
+  w.text(title, { x: COL.unit, size: 14, bold: true, align: "right", width: COL.end - COL.unit });
   w.y -= 18;
   const sellerTop = w.y;
   for (const line of [...doc.seller.lines, ...doc.seller.legal]) {
@@ -146,7 +152,7 @@ export async function renderInvoicePdf(doc: InvoiceDocument): Promise<Uint8Array
   const sellerBottom = w.y;
 
   w.y = sellerTop;
-  for (const [label, value] of [
+  for (const [label, value] of doc.references ?? [
     ["N° de facture", doc.number],
     ["Date", doc.issuedOn],
     ["Commande", doc.orderNumber],
@@ -158,7 +164,7 @@ export async function renderInvoicePdf(doc: InvoiceDocument): Promise<Uint8Array
   w.y = Math.min(sellerBottom, w.y) - 18;
 
   // --- Client ---------------------------------------------------------------
-  w.text("FACTURÉ À", { size: 8, bold: true, color: MUTED });
+  w.text(doc.buyerLabel ?? "FACTURÉ À", { size: 8, bold: true, color: MUTED });
   w.y -= 13;
   for (const line of doc.buyer) {
     w.text(line, { size: 9.5 });
