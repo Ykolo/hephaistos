@@ -13,6 +13,9 @@ import { ProductImages } from "@/components/admin/product-images";
 import { listImages } from "@/server/services/images";
 import { storageDriver } from "@/server/storage";
 import { getAdminProductSlugs } from "@/server/catalog";
+import { ProductPromotions } from "@/components/admin/product-promotions";
+import { pricingSelect } from "@/server/services/promotions";
+import { referencePrice } from "@/lib/promotions";
 
 /**
  * Les slugs sont connus à la construction — brouillons compris.
@@ -74,6 +77,10 @@ async function EditForm({ params }: { params: Promise<{ slug: string }> }) {
   // Chargé seulement pour un coffret : inutile de lister les candidats pour
   // un produit simple.
   const images = await listImages(db, slug);
+  // Historique des prix et promotions (HEP-76) : de quoi afficher le prix
+  // barré que verra le client.
+  const now = new Date();
+  const pricing = await db.product.findUniqueOrThrow({ where: { id: product.id }, select: pricingSelect });
   const isBundle = product.kind === "BUNDLE";
   const [composition, candidates] = isBundle
     ? await Promise.all([
@@ -107,7 +114,6 @@ async function EditForm({ params }: { params: Promise<{ slug: string }> }) {
           status: product.status,
           availability: product.availability,
           priceEuros: toEuros(product.priceCents),
-          compareAtEuros: toEuros(product.compareAtCents),
           volumeMl: product.volumeMl?.toString() ?? "",
           weightGrams: product.weightGrams.toString(),
           // `<input type="date">` attend AAAA-MM-JJ.
@@ -119,6 +125,26 @@ async function EditForm({ params }: { params: Promise<{ slug: string }> }) {
           seoTitle: product.seoTitle ?? "",
           seoDescription: product.seoDescription ?? "",
         }}
+      />
+
+      <ProductPromotions
+        productSlug={product.slug}
+        basePriceCents={product.priceCents}
+        now={now.getTime()}
+        promotions={pricing.promotions
+          .slice()
+          .sort((a, b) => b.startsAt.getTime() - a.startsAt.getTime())
+          .map((p) => {
+            const reference = referencePrice(pricing.priceChanges, pricing.promotions, p.startsAt, p.id);
+            return {
+              id: p.id,
+              priceCents: p.priceCents,
+              startsAt: p.startsAt.toISOString(),
+              endsAt: p.endsAt.toISOString(),
+              canceledAt: p.canceledAt?.toISOString() ?? null,
+              referenceCents: reference !== null && reference > p.priceCents ? reference : null,
+            };
+          })}
       />
 
       <ProductImages

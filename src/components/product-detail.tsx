@@ -11,6 +11,7 @@ import { preorderNotice } from "@/lib/dates";
 import { AddToCart } from "@/components/add-to-cart";
 import { routes } from "@/lib/routes";
 import type { ProductView } from "@/lib/products";
+import { OfferBadge, ProductPrice } from "@/components/product-price";
 
 const reassurance = [
   { t: "Fabriqué en France", d: "Formulation locale" },
@@ -124,10 +125,9 @@ export function ProductDetail({
           <p className="m-0 mb-[22px] font-serif text-[1.2rem] italic text-body">
             {current.tagline}
           </p>
-          <div className="mb-[30px] flex items-center gap-[18px]">
-            <span className="font-serif text-[1.7rem]">
-              {formatPriceCompact(current.priceCents)}
-            </span>
+          <div className="mb-[30px] flex flex-wrap items-center gap-[18px]">
+            <ProductPrice product={current} size="detail" />
+            <OfferBadge product={current} className="border border-ink" />
             <span className="text-[11px] uppercase tracking-[.16em] text-ink">
               ★★★★★ <span className="text-muted-ink2">· Programme pilote</span>
             </span>

@@ -16,7 +16,6 @@ type Values = {
   status: string;
   availability: string;
   priceEuros: string;
-  compareAtEuros: string;
   volumeMl: string;
   weightGrams: string;
   preorderShipsAt: string;
@@ -273,21 +272,10 @@ export function ProductForm({ initial }: { initial: Values }) {
           <Err id="price-error" message={fields.priceCents} />
         </div>
 
-        <div>
-          <label className={label} htmlFor="compareAtCents">
-            Prix barré (€)
-          </label>
-          <input
-            id="compareAtCents"
-            name="compareAtCents"
-            inputMode="decimal"
-            className={field}
-            value={values.compareAtEuros}
-            onChange={(e) => set("compareAtEuros")(e.target.value)}
-            aria-invalid={Boolean(fields.compareAtCents)}
-          />
-          <Err id="compare-error" message={fields.compareAtCents} />
-        </div>
+        {/*
+          Plus de « prix barré » à saisir (HEP-76) : il se calcule à partir
+          des prix réellement pratiqués — voir « Promotions » plus bas.
+        */}
 
         <div>
           <label className={label} htmlFor="volumeMl">

@@ -27,11 +27,34 @@ export const catalogTags = {
   product: (slug: string) => `product:${slug}`,
 } as const;
 
+/**
+ * Durée de vie du cache, bornée par la prochaine bascule de prix (HEP-76).
+ *
+ * Une promotion programmée doit s'activer et s'arrêter **seule**, sans
+ * écriture en admin pour invalider le cache ni cron (le plan Hobby n'en
+ * permet qu'un par jour). Le cache expire donc exactement au prochain début
+ * ou fin de promotion — en `expire`, pas seulement `revalidate` : un visiteur
+ * ne doit pas voir l'ancien prix, même une fois.
+ */
+function cacheUntilNextPriceChange(products: readonly (ProductView | null)[]): void {
+  const next = products
+    .map((p) => p?.nextPriceChangeAt?.getTime())
+    .filter((t): t is number => typeof t === "number")
+    .sort((a, b) => a - b)[0];
+  const seconds = next === undefined ? null : Math.max(1, Math.ceil((next - Date.now()) / 1000));
+  if (seconds !== null && seconds < 60 * 60) {
+    cacheLife({ stale: Math.min(seconds, 30), revalidate: seconds, expire: seconds });
+  } else {
+    cacheLife("hours");
+  }
+}
+
 export async function getProducts(): Promise<ProductView[]> {
   "use cache";
   cacheTag(catalogTags.all);
-  cacheLife("hours");
-  return listPublishedProducts(db);
+  const products = await listPublishedProducts(db, new Date());
+  cacheUntilNextPriceChange(products);
+  return products;
 }
 
 export async function getProductBySlug(
@@ -41,8 +64,9 @@ export async function getProductBySlug(
   // Les deux étiquettes : `products` pour une invalidation globale (import,
   // réordonnancement), `product:<slug>` pour un changement de prix isolé.
   cacheTag(catalogTags.all, catalogTags.product(slug));
-  cacheLife("hours");
-  return findPublishedProductBySlug(db, slug);
+  const product = await findPublishedProductBySlug(db, slug, new Date());
+  cacheUntilNextPriceChange([product]);
+  return product;
 }
 
 /**
@@ -56,8 +80,8 @@ export async function getSearchProducts(): Promise<
 > {
   "use cache";
   cacheTag(catalogTags.all);
-  cacheLife("hours");
-  const products = await listPublishedProducts(db);
+  const products = await listPublishedProducts(db, new Date());
+  cacheUntilNextPriceChange(products);
   return products.map((p) => ({
     slug: p.slug,
     name: p.name,

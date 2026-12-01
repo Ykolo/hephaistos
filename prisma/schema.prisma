@@ -32,8 +32,11 @@ model Product {
   description    String
   category       Category
   kind           ProductKind   @default(SIMPLE)
-  priceCents     Int
-  compareAtCents Int? // prix barré (promo directe, HEP-76)
+  priceCents     Int // prix de base ; le prix payé tient compte des promotions (HEP-76)
+  /// Obsolète (HEP-76) : le prix barré se **calcule** depuis `PriceChange` et
+  /// `Promotion` (directive Omnibus). Plus lu ni écrit ; à supprimer dans un
+  /// second déploiement, cf. docs/RUNBOOK-deploiement.md.
+  compareAtCents Int?
   currency       String        @default("EUR")
   volumeMl       Int? // prix aux 100 ml
   weightGrams    Int // indispensable au tarif Sendcloud (lot 7)
@@ -67,11 +70,45 @@ model Product {
   components BundleComponent[] @relation("BundleParent")
   partOf     BundleComponent[] @relation("BundleChild")
 
+  promotions   Promotion[]
+  priceChanges PriceChange[]
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   @@index([status, position])
   @@index([category])
+}
+
+/// Promotion directe sur un produit (HEP-76), active sur `[startsAt, endsAt[`.
+/// Jamais supprimée : une promotion passée est un prix pratiqué, qui entre
+/// dans le prix de référence des suivantes (directive Omnibus). Arrêter une
+/// promotion pose `canceledAt`.
+model Promotion {
+  id         String    @id @default(uuid())
+  product    Product   @relation(fields: [productId], references: [id], onDelete: Cascade)
+  productId  String
+  priceCents Int
+  startsAt   DateTime
+  endsAt     DateTime
+  canceledAt DateTime?
+  createdBy  String?
+  createdAt  DateTime  @default(now())
+
+  @@index([productId, startsAt])
+}
+
+/// Historique du prix de base (HEP-76) : une ligne par valeur, à partir de
+/// `at`. Source du prix de référence d'une promotion.
+model PriceChange {
+  id         String   @id @default(uuid())
+  product    Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  productId  String
+  priceCents Int
+  at         DateTime @default(now())
+  actorId    String?
+
+  @@index([productId, at])
 }
 
 model BundleComponent {

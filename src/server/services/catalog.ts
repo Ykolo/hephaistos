@@ -2,6 +2,7 @@ import { ActionError } from "../errors";
 import type { Tx } from "../db";
 import type { ProductCategory, ProductView } from "@/lib/products";
 import type { Category, ImageRole, Prisma } from "@/generated/prisma/client";
+import { displayFor, pricingSelect, recordPriceChange, type PricingRow } from "./promotions";
 
 /**
  * Lecture du catalogue public.
@@ -28,8 +29,7 @@ const productSelect = {
   tagline: true,
   description: true,
   category: true,
-  priceCents: true,
-  compareAtCents: true,
+  ...pricingSelect,
   volumeMl: true,
   availability: true,
   preorderShipsAt: true,
@@ -61,8 +61,6 @@ type ProductRow = {
   tagline: string | null;
   description: string;
   category: Category;
-  priceCents: number;
-  compareAtCents: number | null;
   volumeMl: number | null;
   availability: ProductView["availability"];
   preorderShipsAt: Date | null;
@@ -75,7 +73,7 @@ type ProductRow = {
   benefits: { label: string }[];
   images: { blobUrl: string; role: ImageRole }[];
   components: { qty: number; component: { stock: number } }[];
-};
+} & PricingRow;
 
 /**
  * Stock vendable — **calculé** pour un coffret, jamais lu sur lui.
@@ -95,7 +93,8 @@ function computeAvailableUnits(row: ProductRow): number {
   );
 }
 
-function toView(row: ProductRow): ProductView {
+function toView(row: ProductRow, now: Date): ProductView {
+  const price = displayFor(row, now);
   const byRole = (role: ImageRole) =>
     row.images.find((i) => i.role === role)?.blobUrl;
 
@@ -114,8 +113,13 @@ function toView(row: ProductRow): ProductView {
     category: CATEGORY_LABEL[row.category],
     tagline: row.tagline,
     description: row.description,
-    priceCents: row.priceCents,
-    compareAtCents: row.compareAtCents,
+    // Prix payé à cet instant, promotion comprise, et prix barré **calculé**
+    // (directive Omnibus) — jamais une valeur saisie (HEP-76).
+    priceCents: price.priceCents,
+    compareAtCents: price.compareAtCents,
+    percentOff: price.percentOff,
+    promoEndsAt: price.promoEndsAt,
+    nextPriceChangeAt: price.nextChangeAt,
     volumeMl: row.volumeMl,
     // Un coffret annoncé en stock mais dont un composant manque doit
     // s'afficher épuisé : le client ne doit pas découvrir la rupture au
@@ -146,25 +150,26 @@ function toView(row: ProductRow): ProductView {
  * seule garantie qu'un brouillon ne fuite jamais sur le site public, quelle
  * que soit la page qui appelle.
  */
-export async function listPublishedProducts(db: Tx): Promise<ProductView[]> {
+export async function listPublishedProducts(db: Tx, now: Date = new Date()): Promise<ProductView[]> {
   const rows = await db.product.findMany({
     where: { status: "PUBLISHED" },
     orderBy: [{ position: "asc" }, { name: "asc" }],
     select: productSelect,
   });
-  return rows.map(toView);
+  return rows.map((row) => toView(row, now));
 }
 
 /** Un produit publié par son slug, ou `null` s'il n'existe pas ou n'est pas publié. */
 export async function findPublishedProductBySlug(
   db: Tx,
   slug: string,
+  now: Date = new Date(),
 ): Promise<ProductView | null> {
   const row = await db.product.findFirst({
     where: { slug, status: "PUBLISHED" },
     select: productSelect,
   });
-  return row ? toView(row) : null;
+  return row ? toView(row, now) : null;
 }
 
 // --- Administration --------------------------------------------------------
@@ -227,7 +232,6 @@ type ProductWriteData = {
   status: "DRAFT" | "PUBLISHED" | "ARCHIVED";
   availability: ProductView["availability"];
   priceCents: number;
-  compareAtCents: number | null;
   volumeMl: number;
   weightGrams: number;
   preorderShipsAt: Date | null;
@@ -274,6 +278,9 @@ export async function upsertProduct(
       },
     });
 
+    // Premier prix pratiqué : la base du calcul des prix barrés (HEP-76).
+    await recordPriceChange(db, { productId: product.id, priceCents: data.priceCents, actorId });
+
     return { id: product.id, created: true };
   }
 
@@ -282,6 +289,11 @@ export async function upsertProduct(
   });
 
   await db.product.update({ where: { id: existing.id }, data });
+  if (before.priceCents !== data.priceCents) {
+    // Historique du prix de base (HEP-76) : sans lui, le prix barré d'une
+    // promotion ne pourrait pas être le plus bas pratiqué sur 30 jours.
+    await recordPriceChange(db, { productId: existing.id, priceCents: data.priceCents, actorId });
+  }
 
   const changes: Record<string, Prisma.InputJsonValue> = {};
   for (const [key, value] of Object.entries(data)) {

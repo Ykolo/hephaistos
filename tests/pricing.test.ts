@@ -98,6 +98,25 @@ describe("TVA — extraite du TTC, jamais ajoutée", () => {
 });
 
 describe("remise", () => {
+  it("ne se cumule pas avec une promotion directe (HEP-76)", () => {
+    const t = computeTotals({
+      lines: lines({ ...SERUM, discountable: false }, CREME),
+      discount: { code: "FORGE10", type: "PERCENT", value: 1000 },
+    });
+    // 10 % de la crème seule.
+    expect(t.discountCents).toBe(380);
+    expect(t.lines[0].discountCents).toBe(0);
+  });
+
+  it("panier entièrement en promotion : le code ne s'applique pas", () => {
+    const t = computeTotals({
+      lines: lines({ ...SERUM, discountable: false }),
+      discount: { code: "FORGE10", type: "PERCENT", value: 1000 },
+    });
+    expect(t.discountCents).toBe(0);
+    expect(t.discountRejectedFor).toBe("NOT_APPLICABLE");
+  });
+
   it("applique un pourcentage sur le sous-total", () => {
     const t = computeTotals({
       lines: lines(SERUM, CREME), // 8700

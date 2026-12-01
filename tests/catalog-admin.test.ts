@@ -61,13 +61,12 @@ describe("validation de la fiche produit", () => {
     expect(r.success).toBe(false);
   });
 
-  it("refuse un prix barré inférieur au prix de vente", () => {
+  it("ignore un prix barré envoyé à la main : il se calcule (HEP-76)", () => {
     const r = productFormSchema.safeParse(
-      form({ priceCents: "20", compareAtCents: "15" }),
+      form({ priceCents: "20", compareAtCents: "99" }),
     );
-    expect(r.success).toBe(false);
-    const issue = r.error?.issues.find((i) => i.path[0] === "compareAtCents");
-    expect(issue?.message).toContain("supérieur");
+    expect(r.success).toBe(true);
+    expect(r.data).not.toHaveProperty("compareAtCents");
   });
 
   it("rend ses messages en français", () => {
