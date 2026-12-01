@@ -149,11 +149,12 @@ export async function getProductSlugs(): Promise<string[]> {
  * Données du sitemap (HEP-97). Étiquetées `products` : publier ou archiver un
  * produit dans l'admin appelle `invalidateCatalog()`, et le sitemap suit à la
  * requête suivante, sans redéploiement. Les réglages entreprise invalident
- * leur propre étiquette, reprise ici pour la date des mentions légales.
+ * leur propre étiquette, reprise ici pour la date des mentions légales ; les
+ * textes éditables (HEP-81) aussi.
  */
 export async function getSitemapSource() {
   "use cache";
-  cacheTag(catalogTags.all, "company-settings");
+  cacheTag(catalogTags.all, "company-settings", "content-blocks");
   cacheLife("hours");
   return sitemapSource(db);
 }

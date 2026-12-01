@@ -265,6 +265,10 @@ model Order {
   isPreorder      Boolean   @default(false)
   preorderShipsAt DateTime?
 
+  /// Version de `legal.cgv` en vigueur à la création (HEP-81). `null` : CGV
+  /// jamais enregistrées depuis l'admin, ou commande antérieure au versionnement.
+  cgvVersion Int?
+
   // --- Consentement et attribution (lot 12, HEP-91) ------------------------
   // Volontairement dans la MÊME migration que Order : la mesure serveur des
   // conversions part du webhook Stripe. Ajoutés après coup, ils imposent de
@@ -642,12 +646,33 @@ model Review {
 }
 
 /// Contenu éditorial en base : 'legal.cgv', 'histoire.intro', … (HEP-81)
+/// La ligne porte la version en vigueur ; chaque enregistrement recopie le
+/// texte dans `ContentBlockVersion`, qui n'est jamais réécrite.
 model ContentBlock {
   key       String   @id
   title     String?
   bodyMd    String
+  version   Int      @default(1)
   updatedAt DateTime @updatedAt
   updatedBy String?
+
+  versions ContentBlockVersion[]
+}
+
+/// Historique des textes (HEP-81). Les CGV opposables à un client sont celles
+/// en vigueur au moment de sa commande : `Order.cgvVersion` pointe ici.
+/// `Restrict` : un texte qui a des versions ne se supprime pas.
+model ContentBlockVersion {
+  id        String       @id @default(uuid())
+  block     ContentBlock @relation(fields: [key], references: [key], onDelete: Restrict)
+  key       String
+  version   Int
+  title     String?
+  bodyMd    String
+  createdAt DateTime     @default(now())
+  createdBy String?
+
+  @@unique([key, version])
 }
 
 /// Une seule ligne. Alimente les factures et les mentions légales (HEP-80).

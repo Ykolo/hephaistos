@@ -1,6 +1,7 @@
 import type { NextConfig } from "next";
 import { withBotId } from "botid/next/config";
 import { withSentryConfig } from "@sentry/nextjs";
+import { LEGACY_LEGAL_TABS } from "./src/lib/legal-pages";
 
 const nextConfig: NextConfig = {
   reactCompiler: true,
@@ -13,6 +14,16 @@ const nextConfig: NextConfig = {
   // écrit ici pour qu'un changement soit un choix et non un accident — les
   // canoniques, le sitemap et les liens internes supposent tous cette forme.
   trailingSlash: false,
+  // Anciens onglets `/legal?tab=…` (HEP-81) : chaque texte a désormais sa
+  // page. Redirection permanente, pour les liens déjà envoyés par courriel.
+  async redirects() {
+    return Object.entries(LEGACY_LEGAL_TABS).map(([tab, slug]) => ({
+      source: "/legal",
+      has: [{ type: "query" as const, key: "tab", value: tab }],
+      destination: `/legal/${slug}`,
+      permanent: true,
+    }));
+  },
   images: {
     remotePatterns: [
       // Vercel Blob — destination des images produit (HEP-43). Le motif est

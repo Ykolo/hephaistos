@@ -130,7 +130,7 @@ export function CookieBanner() {
         d&apos;autres servent à mesurer l&apos;audience et l&apos;efficacité de nos publicités. Refuser
         ne change rien à votre commande. Vous pouvez changer d&apos;avis à tout moment depuis « Gérer
         mes cookies », en bas de chaque page.{" "}
-        <Link href="/legal?tab=cookies" className="underline underline-offset-4">
+        <Link href="/legal/cookies" className="underline underline-offset-4">
           En savoir plus
         </Link>
       </p>

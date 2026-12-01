@@ -164,21 +164,3 @@ export function footerLine(info: CompanyInfo): string {
   const city = info.address.city.trim();
   return city ? `${info.legalName} · ${city}, ${countryName(info.address.country)}` : info.legalName;
 }
-
-/**
- * Résumé des CGV en attendant le texte intégral de Jules (HEP-81) : tout ce
- * qui dépend de la société — vendeur, TVA, pays livrés — vient des réglages.
- */
-export function cgvSummary(info: CompanyInfo): string {
-  const seat = formatAddress(info.address);
-  const seller = seat ? `${info.legalName}, dont le siège est situé ${seat}` : info.legalName;
-  const rate = String(info.vatRate / 100).replace(".", ",");
-  return (
-    `Les présentes CGV régissent les ventes conclues sur le site Héphaïstos, édité par ${seller}. ` +
-    `Prix exprimés en euros toutes taxes comprises (TVA ${rate} % incluse). ` +
-    `Paiement sécurisé par carte bancaire, traité par Stripe. ` +
-    `Livraison en ${shipsToLabel(info.shipsTo)}, en point relais ou à domicile. ` +
-    `Droit de rétractation de 14 jours conformément au code de la consommation. ` +
-    `Le texte intégral rédigé par Jules sera intégré ici.`
-  );
-}
