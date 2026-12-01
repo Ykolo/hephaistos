@@ -22,6 +22,7 @@ const CATEGORY_LABEL: Record<Category, ProductCategory> = {
 /** Ce que la projection publique a besoin de lire, et rien de plus. */
 const productSelect = {
   slug: true,
+  sku: true,
   kind: true,
   stock: true,
   name: true,
@@ -55,6 +56,7 @@ const productSelect = {
 
 type ProductRow = {
   slug: string;
+  sku: string;
   kind: "SIMPLE" | "BUNDLE";
   stock: number;
   name: string;
@@ -108,6 +110,7 @@ function toView(row: ProductRow): ProductView {
 
   return {
     slug: row.slug,
+    sku: row.sku,
     name: row.name,
     kind: row.kind,
     availableUnits: units,
@@ -522,6 +525,31 @@ export async function listPublishedSlugs(db: Tx): Promise<string[]> {
  * dernière modification des textes légaux. Un brouillon ou un archivé n'y
  * figure jamais — Google ne doit pas recevoir d'URL en 404.
  */
+/**
+ * Note des avis **publiés** d'un produit, pour l'`AggregateRating` du JSON-LD
+ * (HEP-99). `null` tant qu'il n'y en a aucun : la note n'est jamais écrite en
+ * dur, et un produit sans avis réel n'en déclare pas.
+ *
+ * Google exige que les avis notés soient visibles sur la page : leur
+ * affichage sur la fiche arrive avec HEP-90, en même temps que le dépôt —
+ * avant lui, aucun avis ne peut être publié.
+ */
+export async function publishedRatingSummary(
+  db: Tx,
+  slug: string,
+): Promise<{ count: number; average: number } | null> {
+  const product = await db.product.findUnique({ where: { slug }, select: { id: true } });
+  if (!product) return null;
+  const agg = await db.review.aggregate({
+    where: { productId: product.id, status: "PUBLISHED" },
+    _count: { _all: true },
+    _avg: { rating: true },
+  });
+  const count = agg._count._all;
+  const average = agg._avg.rating;
+  return count > 0 && average != null ? { count, average } : null;
+}
+
 export async function sitemapSource(db: Tx): Promise<{
   products: { slug: string; updatedAt: Date }[];
   legalUpdatedAt: Date | null;
