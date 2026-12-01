@@ -16,6 +16,7 @@ import {
 import { ORDER_STATUS_LABEL, ORDER_STATUS_STYLE } from "@/lib/order-status";
 import { formatPrice } from "@/lib/format";
 import { adminRoutes } from "@/lib/routes";
+import { exportPath } from "@/server/services/exports";
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 
@@ -154,12 +155,22 @@ async function Orders({ searchParams }: { searchParams: SearchParams }) {
           <strong className="text-ink">{result.total}</strong> commande
           {result.total > 1 ? "s" : ""}
         </span>
-        <Link
-          href={listHref(search, { sort: result.sort === "desc" ? "asc" : "desc", page: undefined })}
-          className="underline underline-offset-4"
-        >
-          {result.sort === "desc" ? "Plus récentes d'abord" : "Plus anciennes d'abord"} ⇅
-        </Link>
+        <span className="flex flex-wrap items-center gap-5">
+          {/* HEP-82 — `<a>` et non `<Link>` : la cible est un fichier, pas une page. */}
+          <a
+            href={exportPath("ventes", { from: search.from, to: search.to })}
+            title="Commandes encaissées sur la période choisie (date de paiement)"
+            className="underline underline-offset-4"
+          >
+            Exporter les ventes (CSV)
+          </a>
+          <Link
+            href={listHref(search, { sort: result.sort === "desc" ? "asc" : "desc", page: undefined })}
+            className="underline underline-offset-4"
+          >
+            {result.sort === "desc" ? "Plus récentes d'abord" : "Plus anciennes d'abord"} ⇅
+          </Link>
+        </span>
       </div>
 
       <div className="overflow-x-auto">
