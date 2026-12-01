@@ -2,6 +2,7 @@ import type Stripe from "stripe";
 import type { PrismaClient } from "@/generated/prisma/client";
 import { SHIPPING_METHOD_LABELS } from "@/lib/shipping";
 import type { Address } from "@/lib/validation/address";
+import { ActionError } from "../errors";
 import { prepareCartForCheckout } from "./cart";
 import type { ConsentSnapshot } from "./consent";
 import { cartIdempotencyKey, placeOrder } from "./orders";
@@ -112,6 +113,12 @@ export function buildSessionParams(input: {
   order: CheckoutOrder;
   origin: string;
   couponId: string | null;
+  /**
+   * Panier d'origine : le webhook en retire les articles achetés (HEP-59).
+   * L'identifiant, jamais le jeton du cookie — la metadata se lit dans le
+   * tableau de bord Stripe.
+   */
+  cartId: string;
   /** `sessionAnchor(...)`, en secondes. */
   anchor: number;
 }): Stripe.Checkout.SessionCreateParams {
@@ -157,7 +164,7 @@ export function buildSessionParams(input: {
   const urls = checkoutUrls(input.origin, order.publicToken);
   // Le lien que le webhook (HEP-59) suivra : sur la session ET sur le
   // PaymentIntent, qui ne voient pas les mêmes événements.
-  const metadata = { orderId: order.id, orderNumber: order.number };
+  const metadata = { orderId: order.id, orderNumber: order.number, cartId: input.cartId };
 
   return {
     mode: "payment",
@@ -241,7 +248,7 @@ export async function startCheckout(
 ): Promise<StartCheckoutResult> {
   // La réservation couvre au moins toute la durée de la session.
   const until = new Date(Date.now() + CHECKOUT_SESSION_MINUTES * 60 * 1000);
-  await db.$transaction((tx) => prepareCartForCheckout(tx, input.cartToken, until));
+  const { cartId } = await db.$transaction((tx) => prepareCartForCheckout(tx, input.cartToken, until));
 
   const idempotencyKey = await cartIdempotencyKey(db, input.cartToken);
   const placed = await placeOrder(db, { ...input, idempotencyKey });
@@ -249,6 +256,14 @@ export async function startCheckout(
   const order = await db.order.findUniqueOrThrow({ where: { id: placed.id }, select: ORDER_SELECT });
   const urls = checkoutUrls(input.origin, order.publicToken);
 
+  // Annulée par l'admin pendant que le client hésitait : on ne la rouvre pas.
+  // (L'expiration de la session, elle, libère la clé — voir le webhook.)
+  if (order.status === "CANCELED") {
+    throw new ActionError(
+      "CART_EXPIRED",
+      "Cette commande a été annulée. Modifiez votre panier pour en passer une nouvelle.",
+    );
+  }
   // Déjà payée : rien à repayer, on montre la confirmation.
   if (order.status !== "PENDING") {
     return { url: urls.success, orderNumber: order.number, replayed: true };
@@ -267,14 +282,17 @@ export async function startCheckout(
 
   const coupon =
     order.discountCents > 0
-      ? await gateway.createCoupon(couponParams(order), `coupon:${idempotencyKey}`)
+      ? await gateway.createCoupon(couponParams(order), `coupon:${order.id}`)
       : null;
 
-  // La clé porte l'ancre : même ancre, mêmes paramètres, même session.
+  // Clé Stripe = commande + ancre : même commande et même ancre, mêmes
+  // paramètres, même session. Surtout pas la clé du panier : après une
+  // expiration (HEP-59), le même panier donne une **nouvelle** commande, et
+  // Stripe rendrait l'ancienne session — mise en cache 24 h sous cette clé.
   const anchor = sessionAnchor(order.createdAt, Date.now());
   const session = await gateway.createSession(
-    buildSessionParams({ order, origin: input.origin, couponId: coupon?.id ?? null, anchor }),
-    `checkout:${idempotencyKey}:${anchor}`,
+    buildSessionParams({ order, origin: input.origin, couponId: coupon?.id ?? null, anchor, cartId }),
+    `checkout:${order.id}:${anchor}`,
   );
   if (!session.url) throw new Error(`checkout: session ${session.id} sans URL.`);
 

@@ -6,6 +6,7 @@ import { routes } from "@/lib/routes";
 import { formatPrice } from "@/lib/format";
 import { db } from "@/server/db";
 import { findOrderByPublicToken } from "@/server/services/orders";
+import { OrderPendingRefresh } from "@/components/order-pending-refresh";
 
 export const metadata: Metadata = {
   title: "Votre commande",
@@ -66,6 +67,8 @@ async function Confirmation({ searchParams }: { searchParams: SearchParams }) {
           ? "Un mail récapitulatif vous a été envoyé. Nous préparons votre colis."
           : "Cela prend généralement quelques secondes. Un mail vous sera envoyé dès que le paiement est validé — inutile de payer à nouveau."}
       </p>
+
+      {order.status === "PENDING" && <OrderPendingRefresh />}
 
       <ul className="m-0 mb-6 list-none border-t border-line-strong p-0 text-left">
         {order.items.map((item) => (

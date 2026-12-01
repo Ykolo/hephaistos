@@ -344,6 +344,10 @@ Toutes leurs clés peuvent rester vides en local :
 - **Stripe** : sans `STRIPE_SECRET_KEY`, « Payer » répond « paiement
   momentanément indisponible » **avant** de créer la moindre commande ; avec
   une clé `sk_test_…`, le panier part vers la vraie page Stripe de test
-  (carte `4242 4242 4242 4242`). Le retour (`/commande/confirmation`) affiche
-  « en cours de confirmation » tant que le webhook (HEP-59) n'est pas là ;
+  (carte `4242 4242 4242 4242`). Pour que le paiement **confirme** la
+  commande, lancer aussi `stripe listen --forward-to
+  localhost:3000/api/stripe/webhook` et recopier le `whsec_…` affiché dans
+  `STRIPE_WEBHOOK_SECRET` : sans webhook, la page de retour reste sur « en
+  cours de confirmation » et le panier n'est pas vidé. `stripe trigger
+  checkout.session.completed` rejoue un vrai événement signé ;
 - **Sendcloud** : aucun code ne l'appelle encore (HEP-69).

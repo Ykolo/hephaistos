@@ -43,6 +43,22 @@ function toRef(session: Stripe.Checkout.Session): CheckoutSessionRef {
   return { id: session.id, url: session.url, status };
 }
 
+/**
+ * Vérifie qu'un webhook vient bien de Stripe (HEP-59).
+ *
+ * Sur le **corps brut** : la signature porte sur les octets reçus, et un JSON
+ * re-sérialisé (espaces, ordre des clés) ne la vérifierait plus. Tolérance de
+ * 5 minutes, la valeur Stripe : un événement capturé et rejoué plus tard est
+ * refusé. Lève si la signature est absente, fausse ou périmée.
+ *
+ * Statique : la vérification n'a besoin que du secret de webhook, pas de la
+ * clé d'API.
+ */
+export function verifyStripeEvent(payload: string, signature: string | null, secret: string): Stripe.Event {
+  if (!signature) throw new Error("Signature Stripe absente.");
+  return Stripe.webhooks.constructEvent(payload, signature, secret);
+}
+
 /** Passerelle réelle. Les tests passent la leur à `startCheckout`. */
 export const stripeGateway: CheckoutGateway = {
   async createSession(params, idempotencyKey) {
