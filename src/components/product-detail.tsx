@@ -9,7 +9,7 @@ import { NewsletterBand } from "@/components/newsletter-band";
 import { formatPriceCompact, formatPricePer100ml } from "@/lib/format";
 import { preorderNotice } from "@/lib/dates";
 import { AddToCart } from "@/components/add-to-cart";
-import { routes } from "@/lib/routes";
+import { routes, SHOP_BREADCRUMB_LABEL } from "@/lib/routes";
 import type { ProductView } from "@/lib/products";
 
 const reassurance = [
@@ -87,7 +87,7 @@ export function ProductDetail({
       <div className="mx-auto max-w-[1320px] px-5 pt-6 text-[11px] uppercase tracking-[.12em] text-muted-ink2 sm:px-14">
         <Link href={routes.home}>Accueil</Link>
         <span className="mx-2">/</span>
-        <Link href={routes.shop}>Les Fondations</Link>
+        <Link href={routes.shop}>{SHOP_BREADCRUMB_LABEL}</Link>
         <span className="mx-2">/</span>
         <span className="text-ink">{current.name}</span>
       </div>

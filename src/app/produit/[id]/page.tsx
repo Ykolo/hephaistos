@@ -3,7 +3,17 @@ import type { Metadata } from "next";
 import { ProductDetail } from "@/components/product-detail";
 import { productMetadata } from "@/lib/metadata";
 import { routes } from "@/lib/routes";
-import { getProductBySlug, getProductPath, getProducts, getProductSlugs } from "@/server/catalog";
+import { JsonLd } from "@/components/json-ld";
+import { canonicalOrigin } from "@/lib/seo";
+import { productBreadcrumbJsonLd, productJsonLd } from "@/lib/seo/jsonld";
+import {
+  getPriceValidUntil,
+  getProductBySlug,
+  getProductPath,
+  getProductRating,
+  getProducts,
+  getProductSlugs,
+} from "@/server/catalog";
 
 /**
  * Le segment s'appelle `[id]` pour ne pas casser les liens existants, mais la
@@ -37,9 +47,11 @@ export default async function ProductPage({
 
   // Une seule lecture du catalogue sert la fiche et l'upsell : les deux appels
   // partagent le même cache, il n'y a donc pas deux allers-retours en base.
-  const [product, all] = await Promise.all([
+  const [product, all, rating, priceValidUntil] = await Promise.all([
     getProductBySlug(id),
     getProducts(),
+    getProductRating(id),
+    getPriceValidUntil(),
   ]);
 
   if (!product) {
@@ -51,10 +63,22 @@ export default async function ProductPage({
     notFound();
   }
 
+  // Le JSON-LD part du **même** objet `product` que la fiche affichée
+  // (HEP-99) : prix et disponibilité ne peuvent pas diverger de l'écran.
+  const origin = canonicalOrigin();
+
   return (
-    <ProductDetail
-      product={product}
-      related={all.filter((p) => p.slug !== product.slug)}
-    />
+    <>
+      <JsonLd
+        data={[
+          productJsonLd({ product, origin, priceValidUntil, rating }),
+          productBreadcrumbJsonLd({ product, origin }),
+        ]}
+      />
+      <ProductDetail
+        product={product}
+        related={all.filter((p) => p.slug !== product.slug)}
+      />
+    </>
   );
 }
