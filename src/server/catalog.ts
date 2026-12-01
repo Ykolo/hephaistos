@@ -4,9 +4,11 @@ import {
   findPublishedProductBySlug,
   listPublishedProducts,
   listPublishedSlugs,
+  publishedRatingSummary,
   sitemapSource,
 } from "./services/catalog";
 import type { ProductView } from "@/lib/products";
+import { defaultPriceValidUntil, type RatingSummary } from "@/lib/seo/jsonld";
 
 /**
  * Couche de cache du catalogue public (HEP-45).
@@ -25,6 +27,8 @@ import type { ProductView } from "@/lib/products";
 export const catalogTags = {
   all: "products",
   product: (slug: string) => `product:${slug}`,
+  /** À invalider par la modération des avis (HEP-90). */
+  reviews: "reviews",
 } as const;
 
 /**
@@ -67,6 +71,25 @@ export async function getProductBySlug(
   const product = await findPublishedProductBySlug(db, slug, new Date());
   cacheUntilNextPriceChange([product]);
   return product;
+}
+
+/** Note des avis publiés d'une fiche, pour son JSON-LD (HEP-99). */
+export async function getProductRating(slug: string): Promise<RatingSummary | null> {
+  "use cache";
+  cacheTag(catalogTags.reviews, catalogTags.product(slug));
+  cacheLife("hours");
+  return publishedRatingSummary(db, slug);
+}
+
+/**
+ * Fin de validité des prix déclarés en JSON-LD (HEP-99). L'horloge est lue
+ * dans un cache : avec `cacheComponents`, une fiche prérendue ne peut pas
+ * appeler `new Date()` directement.
+ */
+export async function getPriceValidUntil(): Promise<string> {
+  "use cache";
+  cacheLife("days");
+  return defaultPriceValidUntil(new Date());
 }
 
 /**

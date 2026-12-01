@@ -8,6 +8,7 @@ import { SearchOverlayData } from "@/components/search-overlay-data";
 import { canonicalOrigin } from "@/lib/seo";
 import { SITE_NAME, SITE_TAGLINE } from "@/lib/metadata";
 import { FooterCompany } from "@/components/footer-company";
+import { OrganizationJsonLd } from "@/components/organization-json-ld";
 
 const newsreader = Newsreader({
   variable: "--font-newsreader",
@@ -53,6 +54,11 @@ export default function RootLayout({
       className={`${newsreader.variable} ${archivo.variable} h-full antialiased`}
     >
       <body className="min-h-full bg-paper text-ink">
+        {/* JSON-LD `Organization` (HEP-99) : lu en base, donc sous Suspense —
+            le layout racine n'attend rien. */}
+        <Suspense fallback={null}>
+          <OrganizationJsonLd />
+        </Suspense>
         <Providers>
           <SiteChrome
             searchSlot={
