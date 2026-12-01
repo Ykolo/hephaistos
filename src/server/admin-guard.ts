@@ -42,15 +42,38 @@ export type AdminAccess =
   | { ok: false; reason: AdminDenial; session: AuthSession | null };
 
 /**
+ * Comptes admin dispensés de double authentification, lus dans
+ * `ADMIN_2FA_EXEMPT_EMAILS` (adresses séparées par des virgules).
+ *
+ * ⚠️ Dérogation de **recette** : elle existe pour montrer l'admin avant
+ * l'ouverture, avec un compte de démonstration. Vide par défaut, et à vider
+ * avant l'ouverture au public — un admin sans second facteur ne tient qu'à
+ * son mot de passe. Une liste d'adresses, jamais un interrupteur global :
+ * les vrais comptes admin gardent le TOTP obligatoire.
+ */
+export function twoFactorExemptEmails(raw = process.env.ADMIN_2FA_EXEMPT_EMAILS): ReadonlySet<string> {
+  return new Set(
+    (raw ?? "")
+      .split(",")
+      .map((email) => email.trim().toLowerCase())
+      .filter((email) => email.length > 0),
+  );
+}
+
+/**
  * La règle, sans effet de bord — testée telle quelle.
  *
  * `allowWithout2fa` ne sert qu'à l'écran d'activation du TOTP : un admin
  * fraîchement nommé doit pouvoir l'atteindre pour activer son second facteur.
+ * `twoFactorExempt` : voir `twoFactorExemptEmails`.
  */
 export function evaluateAdminAccess(
   session: AuthSession | null,
   now: number = Date.now(),
-  { allowWithout2fa = false }: { allowWithout2fa?: boolean } = {},
+  {
+    allowWithout2fa = false,
+    twoFactorExempt = new Set<string>(),
+  }: { allowWithout2fa?: boolean; twoFactorExempt?: ReadonlySet<string> } = {},
 ): AdminAccess {
   if (!session) return { ok: false, reason: "no-session", session };
   // Le rôle d'abord : un client ne doit rien apprendre de plus sur l'admin,
@@ -68,7 +91,8 @@ export function evaluateAdminAccess(
     return { ok: false, reason: "idle", session };
   }
 
-  if (!session.user.twoFactorEnabled && !allowWithout2fa) {
+  const exempt = twoFactorExempt.has(session.user.email.toLowerCase());
+  if (!session.user.twoFactorEnabled && !allowWithout2fa && !exempt) {
     return { ok: false, reason: "no-2fa", session };
   }
   return { ok: true, session };
@@ -85,7 +109,10 @@ export async function checkAdminAccess(
 ): Promise<AdminAccess> {
   const session = await auth.api.getSession({ headers: requestHeaders });
   const now = Date.now();
-  const access = evaluateAdminAccess(session, now, options);
+  const access = evaluateAdminAccess(session, now, {
+    ...options,
+    twoFactorExempt: twoFactorExemptEmails(),
+  });
 
   if (!access.ok && (access.reason === "expired" || access.reason === "idle")) {
     await db.session.deleteMany({ where: { id: session!.session.id } });

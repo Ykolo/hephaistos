@@ -19,6 +19,8 @@
     "images:migrate-hero": "tsx scripts/migrate-hero-images.ts",
     "db:reset": "prisma migrate reset",
     "admin:promote": "tsx scripts/promote-admin.ts",
+    "accounts:test": "tsx --env-file-if-exists=.env.local scripts/seed-test-accounts.ts",
+    "accounts:test:prod": "tsx --env-file=.env.recette-prod scripts/seed-test-accounts.ts --production",
     "db:local:up": "docker run -d --name hep-pg -e POSTGRES_PASSWORD=hep -e POSTGRES_USER=hep -e POSTGRES_DB=hephaistos -p 55432:5432 postgres:17-alpine",
     "db:local:down": "docker rm -f hep-pg"
   },

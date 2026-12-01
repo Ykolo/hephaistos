@@ -28,6 +28,7 @@ const {
   denialRedirect,
   evaluateAdminAccess,
   isSafeAdminPath,
+  twoFactorExemptEmails,
   requireAdminAction,
 } = await import("@/server/admin-guard");
 const { saveOrderNote } = await import("@/server/actions/admin-orders");
@@ -135,6 +136,25 @@ describe("règle d'accès (sans base)", () => {
     const admin = fakeSession({ twoFactorEnabled: false });
     expect(evaluateAdminAccess(admin, now)).toMatchObject({ ok: false, reason: "no-2fa" });
     expect(evaluateAdminAccess(admin, now, { allowWithout2fa: true }).ok).toBe(true);
+  });
+
+  it("dispense du TOTP les seules adresses listées, jamais un client", () => {
+    const exempt = twoFactorExemptEmails(" X@example.test , ,autre@example.test");
+    expect([...exempt]).toEqual(["x@example.test", "autre@example.test"]);
+    expect(twoFactorExemptEmails(undefined).size).toBe(0);
+
+    const admin = fakeSession({ twoFactorEnabled: false });
+    expect(evaluateAdminAccess(admin, now, { twoFactorExempt: exempt }).ok).toBe(true);
+    // Une autre adresse reste soumise au TOTP.
+    expect(
+      evaluateAdminAccess(admin, now, { twoFactorExempt: twoFactorExemptEmails("y@example.test") }),
+    ).toMatchObject({ ok: false, reason: "no-2fa" });
+    // La dispense ne change pas un client en admin.
+    const customer = fakeSession({ role: "customer", twoFactorEnabled: false });
+    expect(evaluateAdminAccess(customer, now, { twoFactorExempt: exempt })).toMatchObject({
+      ok: false,
+      reason: "not-admin",
+    });
   });
 
   it("coupe au-delà de 8 h, même avec de l'activité", () => {
