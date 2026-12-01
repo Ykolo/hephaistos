@@ -444,9 +444,13 @@ async function OrderDetail({ searchParams }: { searchParams: SearchParams }) {
                     <div className="tabular-nums text-[12px] text-muted-ink">
                       {dateTime.format(e.createdAt)} · {actorLabel(e.actorId, actorNames)}
                     </div>
-                    <div>
-                      {statusLabel(e.from)} → <strong>{statusLabel(e.to)}</strong>
-                    </div>
+                    {/* Un événement sans changement d'état (note de remboursement,
+                        de contestation, de remise en stock) n'affiche pas « Livrée → Livrée ». */}
+                    {e.from !== e.to && (
+                      <div>
+                        {statusLabel(e.from)} → <strong>{statusLabel(e.to)}</strong>
+                      </div>
+                    )}
                     {e.note && <div className="text-body">{e.note}</div>}
                   </li>
                 ))}
