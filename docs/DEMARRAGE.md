@@ -231,6 +231,14 @@ connecté reçoit un **404**, pas un 403, qui confirmerait que l'URL existe.
 Une session admin dure 8 h au plus et se ferme après 30 min d'inactivité ;
 elle est alors supprimée en base, pas seulement refusée.
 
+**Recette avant l'ouverture.** `bun run accounts:test` crée un client et un
+admin de test (adresses en `@hephaistos.test`, mots de passe dans
+`.env.local`) ; `bun run accounts:test:prod` fait de même sur la base de
+production, mots de passe demandés au clavier. Pour une démonstration, un
+compte admin peut être dispensé de TOTP en listant son adresse dans
+`ADMIN_2FA_EXEMPT_EMAILS`. **Avant l'ouverture au public** : vider cette
+variable sur Vercel, puis `bun run accounts:test:prod --remove`.
+
 Le mode d'emploi des pages est dans [`BACK-OFFICE.md`](./BACK-OFFICE.md).
 
 ## Le cron des réservations
