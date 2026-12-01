@@ -2,6 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import type { Tx } from "../db";
 import { readCompanySettings } from "./company";
 import { buildInvoiceDocument, type InvoiceDocument, type InvoiceSeller } from "@/lib/invoice";
+import { buildCreditNoteDocument, type CreditNoteContent } from "@/lib/credit-note";
 
 /**
  * Factures (HEP-61) : lecture d'une facture émise et contrôle d'accès au PDF.
@@ -87,4 +88,59 @@ export function canDownloadInvoice(
   if (viewer.isAdmin) return true;
   if (viewer.userId && owner.userId === viewer.userId) return true;
   return Boolean(viewer.token) && sameToken(viewer.token!, owner.publicToken);
+}
+
+/**
+ * Avoir à télécharger (HEP-60) : le document se reconstruit depuis les
+ * données figées à l'émission — lignes, ajustements, vendeur.
+ */
+export async function findCreditNoteForDownload(db: Tx, number: string): Promise<InvoiceForDownload | null> {
+  const creditNote = await db.creditNote.findUnique({
+    where: { number },
+    select: {
+      number: true,
+      issuedAt: true,
+      seller: true,
+      lines: true,
+      adjustments: true,
+      totalCents: true,
+      vatCents: true,
+      refund: { select: { reason: true } },
+      invoice: {
+        select: {
+          number: true,
+          issuedAt: true,
+          order: {
+            select: {
+              number: true,
+              email: true,
+              billingAddress: true,
+              vatRate: true,
+              userId: true,
+              publicToken: true,
+            },
+          },
+        },
+      },
+    },
+  });
+  if (!creditNote) return null;
+  const { order } = creditNote.invoice;
+  return {
+    document: buildCreditNoteDocument({
+      number: creditNote.number,
+      issuedAt: creditNote.issuedAt,
+      seller: creditNote.seller as InvoiceSeller,
+      invoice: { number: creditNote.invoice.number, issuedAt: creditNote.invoice.issuedAt },
+      order,
+      content: {
+        lines: creditNote.lines as CreditNoteContent["lines"],
+        adjustments: creditNote.adjustments as CreditNoteContent["adjustments"],
+        totalCents: creditNote.totalCents,
+      },
+      vatCents: creditNote.vatCents,
+      reason: creditNote.refund.reason,
+    }),
+    owner: { userId: order.userId, publicToken: order.publicToken },
+  };
 }

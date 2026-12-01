@@ -297,6 +297,12 @@ export async function getAdminOrder(tx: Tx, number: string) {
       events: { orderBy: [{ createdAt: "asc" }, { id: "asc" }] },
       shipments: { orderBy: { shippedAt: "asc" } },
       invoice: { select: { number: true, issuedAt: true } },
+      // Remboursements et avoirs (HEP-60), du plus ancien au plus récent.
+      refunds: {
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+        include: { creditNote: { select: { number: true, issuedAt: true } } },
+      },
+      disputes: { orderBy: { createdAt: "desc" } },
     },
   });
 }
