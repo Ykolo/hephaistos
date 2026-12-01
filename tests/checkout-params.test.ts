@@ -36,7 +36,7 @@ const ORDER: CheckoutOrder = {
 };
 
 function build(order: CheckoutOrder = ORDER, couponId: string | null = null) {
-  return buildSessionParams({ order, origin: ORIGIN, couponId, anchor: ANCHOR });
+  return buildSessionParams({ order, origin: ORIGIN, couponId, anchor: ANCHOR, cartId: "cart-1" });
 }
 
 describe("paramètres de la session", () => {
@@ -80,8 +80,8 @@ describe("paramètres de la session", () => {
       locale: "fr",
       customer_email: "client@example.com",
       client_reference_id: "HF-2026-0042",
-      metadata: { orderId: "order-1", orderNumber: "HF-2026-0042" },
-      payment_intent_data: { metadata: { orderId: "order-1", orderNumber: "HF-2026-0042" } },
+      metadata: { orderId: "order-1", orderNumber: "HF-2026-0042", cartId: "cart-1" },
+      payment_intent_data: { metadata: { orderId: "order-1", orderNumber: "HF-2026-0042", cartId: "cart-1" } },
     });
   });
 
