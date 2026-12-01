@@ -57,8 +57,8 @@ async function runEffects(effects: WebhookEffect[], eventId: string): Promise<vo
       });
       continue;
     }
-    // `sendEmail` alerte déjà sur son propre échec (canal `email`) ; la
-    // commande, elle, est enregistrée quoi qu'il arrive.
-    await sendOrderEmail(effect.orderId, effect.template).catch(() => undefined);
+    // `sendOrderEmail` ne lève jamais : un refus de Resend est remonté en
+    // alerte (canal `email`), et la commande est enregistrée quoi qu'il arrive.
+    await sendOrderEmail(effect.orderId, effect.template);
   }
 }

@@ -3,10 +3,11 @@ import { captureCritical } from "./observability";
 /**
  * Envoi d'email transactionnel (HEP-62, en attendant HEP-65 / HEP-66).
  *
- * Volontairement minimal : un appel HTTP à l'API Resend, sans SDK ni gabarit
- * de marque. Les gabarits React Email et la file d'attente avec réessai
- * arrivent avec HEP-66 ; ils remplaceront le corps de `sendEmail` sans que
- * ses appelants changent.
+ * Volontairement minimal : un appel HTTP à l'API Resend, sans SDK. C'est
+ * l'adaptateur Resend ; les mails transactionnels (commande, mot de passe
+ * oublié) passent par `emails/send.ts` (HEP-66), qui rend le gabarit de
+ * marque puis appelle `sendEmail`. La file d'attente avec réessai viendra
+ * remplacer le corps de cette fonction sans que ses appelants changent.
  *
  * Sans `RESEND_API_KEY` :
  * - en local et en test, le message va dans une boîte d'envoi en mémoire et
