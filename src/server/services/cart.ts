@@ -4,7 +4,7 @@ import { computeTotals, type PricingDiscount, type PricingLine, type Totals } fr
 import { activeShippingRates } from "./shipping";
 import { currentVatRate } from "./company";
 import { priceCart, type CartShipping } from "@/lib/shipping";
-import { availableUnits } from "./stock";
+import { availableUnits, lockStockRows } from "./stock";
 import { sellingPrices } from "./promotions";
 import {
   checkDiscount,
@@ -160,6 +160,10 @@ async function assertPurchasable(
 
   // La précommande se vend sans stock : c'est sa raison d'être (HEP-42).
   if (product.availability !== "PREORDER") {
+    // Lire puis réserver sous verrou (HEP-84) : deux paniers qui visent le
+    // dernier flacon passent l'un après l'autre, le second voit la
+    // réservation du premier. Les appelants travaillent en transaction.
+    await lockStockRows(db, [product.id]);
     // `excludeCartId` : sans lui, le client verrait sa propre réservation
     // comme un obstacle et ne pourrait jamais passer de 1 à 2.
     const units = await availableUnits(db, product.id, {
@@ -346,6 +350,9 @@ export async function prepareCartForCheckout(
     throw new ActionError("SHIPPING_UNAVAILABLE", "Choisissez un mode de livraison.");
   }
 
+  // Tout le panier verrouillé d'un coup, dans l'ordre des identifiants : deux
+  // checkouts aux articles croisés ne peuvent pas s'interbloquer (HEP-84).
+  await lockStockRows(db, cart.items.map((i) => i.product.id));
   for (const item of cart.items) {
     await assertPurchasable(db, item.product.slug, item.qty, cart.id);
   }

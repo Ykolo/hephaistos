@@ -349,6 +349,25 @@ côté client, détail chez Sentry.
 
 ---
 
+## Les 3 pièges (HEP-84)
+
+`tests/traps.test.ts` les provoque pour de vrai — `Promise.all` sur Postgres, à
+travers panier, checkout et webhook. Chaque ligne ci-dessous dit ce qui fait
+tenir le piège, et **quel test doit échouer si on retire la protection**. À
+refaire après toute modification de ces mécanismes (test du test) : retirer la
+protection, lancer `bun run test tests/traps.test.ts`, vérifier l'échec,
+remettre.
+
+| Piège | Protection | À retirer pour vérifier | Test qui doit échouer |
+| --- | --- | --- | --- |
+| 1. Double débit | Unicité de `Order.idempotencyKey` (`placeOrder`) | La clé passée à `placeOrder` (rendue aléatoire) | « cinq « payer » simultanés » |
+| 1. Double débit | `Idempotency-Key` Stripe = commande + ancre (`startCheckout`) | L'ancre remplacée par `Date.now()` | « cinq « payer » simultanés » (plusieurs sessions) |
+| 2. Dernier flacon, au panier | `lockStockRows` dans `assertPurchasable` et `prepareCartForCheckout` | L'appel à `lockStockRows` | « un seul le réserve », variante coffret |
+| 2. Dernier flacon, au paiement | `decrement_stock` conditionnel + vente en rupture signalée (`oversellStock`) | Le `try/catch` de `confirmPayment` | « une vente normale, l'autre signalée » |
+| 2. Interblocage | Verrous triés par identifiant (`lockStockRows`, vente du webhook) | Le tri dans `confirmPayment` | « paiements croisés » (interblocage Postgres) |
+| 3. Commande perdue | Le webhook seul confirme ; la page de retour ne fait que lire | — (structurel) | « le navigateur se ferme » |
+| 3. Rejeu | `StripeEvent` inséré dans la transaction (`ON CONFLICT DO NOTHING`) | `skipDuplicates` | « rejoué trois fois, dont deux en même temps » |
+
 ## Ce qui n'est pas encore là
 
 Le tunnel (HEP-58) est branché : `POST /api/checkout` → `startCheckout`
