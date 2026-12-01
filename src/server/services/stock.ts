@@ -142,6 +142,38 @@ export async function decrementStock(
 }
 
 /**
+ * Verrouille les lignes de stock d'un ou plusieurs produits — composants pour
+ * un coffret — jusqu'à la fin de la transaction (HEP-84).
+ *
+ * Sans lui, deux paniers qui veulent le dernier flacon lisent chacun « 1
+ * disponible » puis réservent tous les deux : le second client paie un
+ * produit qui n'existe plus. Avec lui, le second attend le premier et relit
+ * une disponibilité à jour.
+ *
+ * Toujours dans l'ordre des identifiants, comme la vente (HEP-40) : deux
+ * transactions qui verrouillent les mêmes lignes les prennent dans le même
+ * ordre, et ne peuvent pas s'interbloquer.
+ *
+ * ⚠️ N'a d'effet que dans un `$transaction` : hors transaction, le verrou est
+ * relâché à la fin de la requête qui le pose.
+ */
+export async function lockStockRows(tx: Tx, productIds: readonly string[]): Promise<void> {
+  const ids = new Set<string>();
+  for (const productId of productIds) {
+    const product = await tx.product.findUnique({
+      where: { id: productId },
+      select: { kind: true, components: { select: { componentId: true } } },
+    });
+    if (!product) continue;
+    if (product.kind === "SIMPLE") ids.add(productId);
+    else for (const c of product.components) ids.add(c.componentId);
+  }
+  const sorted = [...ids].sort();
+  if (sorted.length === 0) return;
+  await tx.$queryRaw`SELECT id FROM "Product" WHERE id = ANY(${sorted}::text[]) ORDER BY id FOR UPDATE`;
+}
+
+/**
  * Sortie de stock **sans condition**, réservée au webhook de paiement (HEP-59).
  *
  * Le seul cas où vendre sous zéro est juste : le client est **déjà débité**
