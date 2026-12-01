@@ -373,16 +373,20 @@ export function canTransition(from: OrderStatus, to: OrderStatus): boolean {
  * webhook produirait deux mails pour un même passage à `PAID`, et un état
  * changé par un chemin oublié n'en produirait aucun.
  *
- * `null` est une décision, pas un trou : `PREPARING` est un état interne, et
- * `DELIVERED` est déjà notifié par le transporteur. Prévenir le client que sa
- * commande est « en préparation » n'apporte rien et use la boîte mail.
+ * `null` est une décision, pas un trou : `PREPARING` est un état interne.
+ * Prévenir le client que sa commande est « en préparation » n'apporte rien et
+ * use la boîte mail.
+ *
+ * `DELIVERED` a son mail (HEP-66, « Colis livré » fait partie des neuf du
+ * parent) : le transporteur prévient de la livraison, pas de la marque — c'est
+ * le moment où le client peut signaler un colis abîmé.
  */
 export const TRANSITION_EMAIL: Record<OrderStatus, string | null> = {
   PENDING: null, // la commande n'est pas payée : rien à annoncer
   PAID: "commande-confirmee",
   PREPARING: null,
   SHIPPED: "commande-expediee",
-  DELIVERED: null,
+  DELIVERED: "commande-livree",
   CANCELED: "commande-annulee",
   PARTIALLY_REFUNDED: "remboursement-partiel",
   REFUNDED: "remboursement",

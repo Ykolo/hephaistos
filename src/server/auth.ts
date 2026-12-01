@@ -14,6 +14,7 @@ import {
 } from "./cart-session";
 import { db } from "./db";
 import { accountEmail, sendEmail, type EmailMessage } from "./email";
+import { sendTransactional } from "./emails/send";
 import { ipHashFromHeaders } from "./ip";
 import { consumeRateLimit, RATE_LIMITS, type RateLimitRule } from "./ratelimit";
 import { attachGuestOrders } from "./services/account";
@@ -53,7 +54,11 @@ const baseURL = siteOrigin();
  */
 function deliverInBackground(message: EmailMessage): void {
   // L'échec est déjà remonté en alerte par `sendEmail`.
-  const task = () => sendEmail(message).catch(() => undefined);
+  inBackground(() => sendEmail(message));
+}
+
+function inBackground(send: () => Promise<unknown>): void {
+  const task = () => send().then(() => undefined, () => undefined);
   try {
     after(task);
   } catch {
@@ -203,19 +208,10 @@ export const auth = betterAuth({
         }),
       );
     },
+    // Un des neuf mails transactionnels (HEP-66) : gabarit de marque et
+    // mentions légales, comme les mails de commande.
     sendResetPassword: async ({ user, url }) => {
-      deliverInBackground(
-        accountEmail({
-          to: user.email,
-          subject: "Réinitialiser votre mot de passe",
-          intro:
-            "Vous avez demandé à réinitialiser le mot de passe de votre compte Héphaïstos.",
-          cta: "Choisir un nouveau mot de passe",
-          url,
-          outro:
-            "Ce lien est valable une heure. Si vous n'êtes pas à l'origine de cette demande, ignorez ce message : votre mot de passe actuel reste valable.",
-        }),
-      );
+      inBackground(() => sendTransactional("mot-de-passe-oublie", user.email, { url }));
     },
   },
 

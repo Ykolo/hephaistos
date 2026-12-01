@@ -1,75 +1,134 @@
-import { formatPrice } from "@/lib/format";
+import { after } from "next/server";
 import { db } from "./db";
-import { escapeHtml, sendEmail, type EmailMessage } from "./email";
+import { sendTransactional, type SendStatus } from "./emails/send";
+import {
+  isTemplateName,
+  type OrderEmailData,
+  type ShipmentEmailData,
+  type TemplateData,
+  type TemplateName,
+} from "./emails/templates";
 import { absoluteUrl } from "./site-url";
 
 /**
- * Mails de commande déclenchés par le webhook (HEP-59).
+ * Mails de commande (HEP-66) : relit la commande **après** commit et envoie
+ * le gabarit que la transition a désigné.
  *
- * Version minimale et factuelle : le récapitulatif et le lien de suivi. Les
- * gabarits de marque, la file d'attente et le réessai arrivent avec HEP-66,
- * qui remplacera ce module sans toucher au webhook — celui-ci ne connaît que
- * les noms de gabarits de `TRANSITION_EMAIL`.
+ * Les appelants — webhook Stripe, actions d'admin — ne connaissent que le nom
+ * du gabarit renvoyé par `transitionOrder` (`TRANSITION_EMAIL`). C'est ce qui
+ * garde « un changement d'état, un mail » vrai : la décision d'écrire vit
+ * dans la table de transitions, et nulle part ailleurs.
  */
 
-const SUBJECTS: Record<string, (number: string) => string> = {
-  "commande-confirmee": (n) => `Votre commande ${n} est confirmée`,
-  "precommande-enregistree": (n) => `Votre précommande ${n} est enregistrée`,
-};
+type OrderTemplate = Exclude<TemplateName, "mot-de-passe-oublie">;
 
-export function orderPaidEmail(order: {
-  email: string;
+const ORDER_SELECT = {
+  email: true,
+  number: true,
+  publicToken: true,
+  preorderShipsAt: true,
+  totalCents: true,
+  shippingCents: true,
+  discountCents: true,
+  items: { orderBy: { id: "asc" }, select: { nameSnapshot: true, priceCentsSnapshot: true, qty: true } },
+} as const;
+
+/** Ce que les mails affichent d'une commande : ni note interne, ni identifiant Stripe. */
+export function toOrderEmailData(order: {
   number: string;
   publicToken: string;
-  isPreorder: boolean;
   preorderShipsAt: Date | null;
   totalCents: number;
   shippingCents: number;
   discountCents: number;
   items: { nameSnapshot: string; priceCentsSnapshot: number; qty: number }[];
-}, template: string): EmailMessage {
-  const subject = (SUBJECTS[template] ?? SUBJECTS["commande-confirmee"])(order.number);
-  const url = absoluteUrl(`/commande/confirmation?token=${encodeURIComponent(order.publicToken)}`);
-  const lines = order.items.map((i) => `${i.nameSnapshot} × ${i.qty} — ${formatPrice(i.priceCentsSnapshot * i.qty)}`);
-  if (order.discountCents > 0) lines.push(`Remise — −${formatPrice(order.discountCents)}`);
-  lines.push(`Livraison — ${order.shippingCents === 0 ? "offerte" : formatPrice(order.shippingCents)}`);
-  lines.push(`Total TTC — ${formatPrice(order.totalCents)}`);
-
-  const intro = order.isPreorder
-    ? `Merci : votre précommande est enregistrée et payée.${
-        order.preorderShipsAt
-          ? ` Expédition prévue à partir du ${order.preorderShipsAt.toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" })}.`
-          : ""
-      }`
-    : "Merci : votre paiement est confirmé. Nous préparons votre colis.";
-
-  const text = `${intro}\n\nCommande ${order.number}\n${lines.join("\n")}\n\nSuivre votre commande : ${url}`;
-  const html = `<!doctype html><html lang="fr"><body style="font-family:Georgia,serif;color:#1a1a1a;line-height:1.6">
-<p>${escapeHtml(intro)}</p>
-<p style="font-size:13px;letter-spacing:.1em;text-transform:uppercase;color:#555">Commande ${escapeHtml(order.number)}</p>
-<ul style="padding-left:18px">${lines.map((l) => `<li>${escapeHtml(l)}</li>`).join("")}</ul>
-<p><a href="${escapeHtml(url)}" style="display:inline-block;padding:10px 18px;background:#1a1a1a;color:#fff;text-decoration:none">Suivre ma commande</a></p>
-</body></html>`;
-  return { to: order.email, subject, text, html };
+}): OrderEmailData {
+  return {
+    number: order.number,
+    trackingPageUrl: absoluteUrl(`/commande/confirmation?token=${encodeURIComponent(order.publicToken)}`),
+    items: order.items.map((i) => ({ name: i.nameSnapshot, qty: i.qty, unitPriceCents: i.priceCentsSnapshot })),
+    discountCents: order.discountCents,
+    shippingCents: order.shippingCents,
+    totalCents: order.totalCents,
+    preorderShipsAt: order.preorderShipsAt,
+  };
 }
 
-/** Relit la commande **après** commit et envoie le mail. Hors transaction, hors réponse. */
-export async function sendOrderEmail(orderId: string, template: string): Promise<void> {
-  if (!SUBJECTS[template]) return; // Gabarit pas encore écrit (HEP-66) : rien plutôt qu'un mail faux.
-  const order = await db.order.findUnique({
-    where: { id: orderId },
-    select: {
-      email: true,
-      number: true,
-      publicToken: true,
-      isPreorder: true,
-      preorderShipsAt: true,
-      totalCents: true,
-      shippingCents: true,
-      discountCents: true,
-      items: { orderBy: { id: "asc" }, select: { nameSnapshot: true, priceCentsSnapshot: true, qty: true } },
-    },
+async function latestShipment(orderId: string): Promise<ShipmentEmailData | null> {
+  // Le lot 7 (expédition) crée les `Shipment` ; d'ici là, il n'y en a pas, et
+  // le mail renvoie vers la page de suivi de la commande.
+  return db.shipment.findFirst({
+    where: { orderId },
+    orderBy: { shippedAt: { sort: "desc", nulls: "last" } },
+    select: { carrier: true, trackingNumber: true, trackingUrl: true },
   });
-  if (!order) return;
-  await sendEmail(orderPaidEmail(order, template));
+}
+
+/** Motif de l'annulation : la note de l'événement `CANCELED`, écrite par `cancelOrder`. */
+async function cancellation(orderId: string): Promise<{ reason: string | null; refunded: boolean }> {
+  const event = await db.orderEvent.findFirst({
+    where: { orderId, to: "CANCELED" },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    select: { from: true, note: true },
+  });
+  // Annulée depuis `PENDING` : rien n'a été encaissé, donc rien à rendre.
+  return { reason: event?.note ?? null, refunded: event != null && event.from !== "PENDING" };
+}
+
+async function dataFor(
+  template: OrderTemplate,
+  orderId: string,
+  order: OrderEmailData,
+): Promise<TemplateData[OrderTemplate]> {
+  switch (template) {
+    case "commande-expediee":
+    case "precommande-expediee":
+      return { order, shipment: await latestShipment(orderId) };
+    case "commande-annulee":
+      return { order, ...(await cancellation(orderId)) };
+    case "remboursement":
+      return { order, amountCents: order.totalCents };
+    case "remboursement-partiel":
+      // Le montant n'est pas encore enregistré : il arrive avec le
+      // traitement des remboursements Stripe (HEP-60).
+      return { order, amountCents: null };
+    default:
+      return { order };
+  }
+}
+
+/**
+ * Envoie le mail d'une transition. Ne lève jamais : à appeler après le commit,
+ * hors de la réponse (`after`). Un gabarit inconnu n'envoie rien plutôt
+ * qu'un mail faux.
+ */
+export async function sendOrderEmail(orderId: string, template: string): Promise<SendStatus> {
+  if (!isTemplateName(template) || template === "mot-de-passe-oublie") {
+    console.warn(`[email] gabarit de commande inconnu : ${template}`);
+    return "skipped";
+  }
+  try {
+    const order = await db.order.findUnique({ where: { id: orderId }, select: ORDER_SELECT });
+    if (!order) return "skipped";
+    const data = await dataFor(template, orderId, toOrderEmailData(order));
+    return await sendTransactional(template, order.email, data, { orderId });
+  } catch {
+    console.warn(`[email] ${template} (commande ${orderId}) : lecture de la commande impossible`);
+    return "failed";
+  }
+}
+
+/**
+ * Envoie le mail **après** la réponse (`after`) : une action d'admin ne doit
+ * pas attendre Resend, ni échouer avec lui. Hors requête Next (tests,
+ * scripts), l'envoi part sans être attendu.
+ */
+export function queueOrderEmail(orderId: string, template: string | null): void {
+  if (!template) return;
+  const task = () => sendOrderEmail(orderId, template).then(() => undefined);
+  try {
+    after(task);
+  } catch {
+    void task();
+  }
 }
