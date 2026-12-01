@@ -90,7 +90,9 @@ export const addToCart = action(
   z.object({ slug: slugSchema, qty: qtySchema.min(1).default(1) }),
   async ({ slug, qty }) => {
     const token = await requireCartToken();
-    await addItem(db, token, slug, qty);
+    // En transaction : le verrou de stock (HEP-84) tient jusqu'à ce que la
+    // réservation soit écrite, pas seulement le temps de la lecture.
+    await db.$transaction((tx) => addItem(tx, token, slug, qty));
     revalidateCart();
     return view(token);
   },
@@ -101,7 +103,7 @@ export const setCartQty = action(
   z.object({ slug: slugSchema, qty: qtySchema }),
   async ({ slug, qty }) => {
     const token = await requireCartToken();
-    await updateQty(db, token, slug, qty);
+    await db.$transaction((tx) => updateQty(tx, token, slug, qty));
     revalidateCart();
     return view(token);
   },
