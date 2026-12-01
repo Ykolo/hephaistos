@@ -137,9 +137,9 @@ Les cookies (HEP-93) : la bannière (`src/components/cookie-banner.tsx`) ne
 charge rien et ne dépose rien avant un clic. Chaque choix écrit une preuve
 dans `ConsentRecord`, puis le cookie `hf_consent` (6 mois, lisible par
 JavaScript : les futurs chargeurs GA4 et Meta le consultent, et écoutent
-l'événement `hf:consent`). Le checkout (HEP-58) devra passer
-`currentConsent(db)` à `createOrder` : le choix est vérifié contre la preuve
-en base — le cookie seul se forge — et recopié sur la commande pour le webhook.
+l'événement `hf:consent`). Le checkout (HEP-58) passe `currentConsent(db)` à
+la commande : le choix est vérifié contre la preuve en base — le cookie seul
+se forge — et recopié sur la commande pour le webhook.
 
 La newsletter (HEP-67) est en double opt-in : le formulaire crée une
 inscription `PENDING` et envoie un lien (dans la console sans Resend) ; seul
@@ -341,6 +341,9 @@ Toutes leurs clés peuvent rester vides en local :
   boîte qui reçoit les messages ;
 - **Upstash** : sans clé, les quotas tombent sur un repli en mémoire ;
 - **Sentry** : sans DSN, rien n'est envoyé ;
-- **Stripe** : seul le lien vers le paiement de la fiche commande l'utilise
-  aujourd'hui ; le tunnel de paiement arrive avec HEP-58 ;
+- **Stripe** : sans `STRIPE_SECRET_KEY`, « Payer » répond « paiement
+  momentanément indisponible » **avant** de créer la moindre commande ; avec
+  une clé `sk_test_…`, le panier part vers la vraie page Stripe de test
+  (carte `4242 4242 4242 4242`). Le retour (`/commande/confirmation`) affiche
+  « en cours de confirmation » tant que le webhook (HEP-59) n'est pas là ;
 - **Sendcloud** : aucun code ne l'appelle encore (HEP-69).

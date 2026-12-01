@@ -9,6 +9,7 @@ import { Reveal } from "@/components/reveal";
 import { ClientOnly } from "@/components/client-only";
 import { CartDiscountField, CartDiscountLine, CartNotice } from "@/components/cart-discount";
 import { CartShippingChoice, FreeShippingHint, shippingSummary } from "@/components/cart-shipping";
+import { CheckoutForm } from "@/components/checkout-form";
 
 /**
  * Page `/panier` (HEP-50).
@@ -143,17 +144,17 @@ function CartContent() {
             </p>
           )}
 
-          <button
-            type="button"
-            disabled
-            title="Le paiement arrive avec le lot 5"
-            className="flex h-[54px] w-full cursor-not-allowed items-center justify-center border border-line-strong bg-transparent text-[11.5px] font-semibold uppercase tracking-[.18em] text-muted-ink"
-          >
-            Passer commande
-          </button>
-          <p className="m-0 mt-2 text-[11px] leading-[1.5] text-muted-ink">
-            Paiement sécurisé — bientôt disponible.
-          </p>
+          {/*
+            Le formulaire n'apparaît qu'avec un mode de livraison : sans lui,
+            le total n'est pas encore le montant à payer.
+          */}
+          {cart.totals.shippingKnown ? (
+            <CheckoutForm totalCents={cart.totals.totalCents} disabled={cart.hasUnavailableLines} />
+          ) : (
+            <p className="m-0 text-[12px] leading-[1.5] text-muted-ink">
+              Choisissez un mode de livraison pour passer commande.
+            </p>
+          )}
         </aside>
       </Reveal>
     </div>

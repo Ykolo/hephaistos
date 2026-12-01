@@ -309,6 +309,57 @@ export async function clearCart(db: Tx, token: string): Promise<void> {
  * disponibilité sera revérifiée. Supprimer la ligne le priverait de sa
  * sélection pour une raison qu'il ne comprendrait pas.
  */
+/**
+ * Dernier contrôle avant le paiement (HEP-58), puis prolongation des
+ * réservations jusqu'à `until` — l'expiration de la session Stripe.
+ *
+ * Chaque ligne repasse par `assertPurchasable`, le même contrôle qu'à l'ajout :
+ * un produit archivé, passé en « bientôt » ou épuisé depuis est refusé ici,
+ * avant qu'une commande ne naisse. Le mode de livraison doit être choisi : le
+ * Checkout hébergé ne sait pas le demander.
+ *
+ * La réservation est prolongée sans toucher au panier (`touch` n'est pas
+ * appelé) : `updatedAt` entre dans la clé d'idempotence, et la changer ici
+ * ferait d'un double clic deux commandes. Une ligne déjà libérée par le cron
+ * (`reservedUntil` à null) est réservée à nouveau, et tracée comme telle.
+ */
+export async function prepareCartForCheckout(
+  db: Tx,
+  token: string,
+  until: Date,
+): Promise<{ cartId: string }> {
+  const cart = await db.cart.findUnique({
+    where: { token },
+    select: {
+      id: true,
+      shippingMethod: true,
+      items: {
+        orderBy: { id: "asc" },
+        select: { id: true, qty: true, reservedUntil: true, product: { select: { id: true, slug: true } } },
+      },
+    },
+  });
+  if (!cart || cart.items.length === 0) {
+    throw new ActionError("NOT_FOUND", "Votre panier est vide.");
+  }
+  if (!cart.shippingMethod) {
+    throw new ActionError("SHIPPING_UNAVAILABLE", "Choisissez un mode de livraison.");
+  }
+
+  for (const item of cart.items) {
+    await assertPurchasable(db, item.product.slug, item.qty, cart.id);
+  }
+
+  for (const item of cart.items) {
+    if (item.reservedUntil === null) {
+      await recordReservation(db, item.product.id, item.qty, "RESERVE", cart.id);
+    }
+    await db.cartItem.update({ where: { id: item.id }, data: { reservedUntil: until } });
+  }
+
+  return { cartId: cart.id };
+}
+
 export async function releaseExpiredReservations(
   db: Tx,
 ): Promise<{ released: number; units: number }> {

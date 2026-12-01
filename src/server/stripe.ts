@@ -1,0 +1,58 @@
+import Stripe from "stripe";
+import { ActionError } from "./errors";
+import type { CheckoutGateway, CheckoutSessionRef } from "./services/checkout";
+
+/**
+ * Client Stripe du serveur (HEP-58).
+ *
+ * `STRIPE_SECRET_KEY` n'existe que côté serveur : clé `sk_test_…` en local et
+ * en preview, `sk_live_…` en production **uniquement** (HEP-57). Ce module
+ * n'est jamais importé par un composant client.
+ *
+ * Sans clé, le paiement est indisponible plutôt que planté : la boutique
+ * reste consultable, et le refus arrive **avant** qu'une commande ne naisse.
+ */
+
+let client: Stripe | null = null;
+
+export function isStripeConfigured(): boolean {
+  return Boolean(process.env.STRIPE_SECRET_KEY);
+}
+
+function stripe(): Stripe {
+  const key = process.env.STRIPE_SECRET_KEY;
+  if (!key) {
+    throw new ActionError("PAYMENT_FAILED", "Le paiement est momentanément indisponible.");
+  }
+  client ??= new Stripe(key, {
+    // Un appel qui traîne ne doit pas laisser le client devant un bouton figé.
+    timeout: 15_000,
+    maxNetworkRetries: 2,
+    appInfo: { name: "hephaistos" },
+  });
+  return client;
+}
+
+function toRef(session: Stripe.Checkout.Session): CheckoutSessionRef {
+  // Un statut que ce code ne connaît pas encore est traité comme inconnu :
+  // ni payé, ni réutilisable — une nouvelle session sera ouverte.
+  const known: readonly string[] = ["open", "complete", "expired"];
+  const status = session.status && known.includes(session.status)
+    ? (session.status as CheckoutSessionRef["status"])
+    : null;
+  return { id: session.id, url: session.url, status };
+}
+
+/** Passerelle réelle. Les tests passent la leur à `startCheckout`. */
+export const stripeGateway: CheckoutGateway = {
+  async createSession(params, idempotencyKey) {
+    return toRef(await stripe().checkout.sessions.create(params, { idempotencyKey }));
+  },
+  async retrieveSession(id) {
+    return toRef(await stripe().checkout.sessions.retrieve(id));
+  },
+  async createCoupon(params, idempotencyKey) {
+    const coupon = await stripe().coupons.create(params, { idempotencyKey });
+    return { id: coupon.id };
+  },
+};
