@@ -351,10 +351,15 @@ côté client, détail chez Sentry.
 
 ## Ce qui n'est pas encore là
 
-`placeOrder` et `cancelOrder` attendent les fonctions Stripe qu'on leur passe :
-le compte (HEP-57), le tunnel (HEP-58) et le webhook (HEP-59) restent à faire.
-Les points d'accroche existent et sont testés — c'est du branchement, pas de la
-conception.
+Le tunnel (HEP-58) est branché : `POST /api/checkout` → `startCheckout`
+(`src/server/services/checkout.ts`) contrôle le panier, prolonge les
+réservations, crée la commande `PENDING` via `placeOrder`, puis la session
+Stripe — `line_items` construits depuis la commande, somme vérifiée au centime,
+remise en coupon, `metadata.orderId` sur la session et le PaymentIntent.
+Double clic : une commande (`placeOrder`), une session (même `Idempotency-Key`,
+même `expires_at`). Restent le compte (HEP-57) et le webhook (HEP-59), seul à
+passer la commande en `PAID`, décrémenter le stock et vider le panier ;
+`cancelOrder` attend toujours sa fonction de remboursement.
 
 L'envoi réel des mails vient avec HEP-66 ; aujourd'hui le moteur nomme les
 gabarits sans les envoyer. Le moteur de codes promo est HEP-75 : `computeTotals`

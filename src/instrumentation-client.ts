@@ -19,6 +19,9 @@ initBotId({
   protect: [
     { path: "/contact", method: "POST" },
     { path: "/api/newsletter/subscribe", method: "POST" },
+    // Passage au paiement (HEP-58) : chaque appel crée une commande et une
+    // session Stripe — un robot qui le martèle remplirait les deux.
+    { path: "/api/checkout", method: "POST" },
   ],
 });
 
