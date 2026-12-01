@@ -83,6 +83,34 @@ describe("sitemap.xml", () => {
     expect(byUrl[`${origin}/histoire`]).toBeUndefined();
   });
 
+  it("une ligne par page légale, chacune à sa date ; le sommaire prend la plus récente (HEP-81)", () => {
+    const cgv = new Date("2026-12-02T00:00:00Z");
+    const cookies = new Date("2026-12-05T00:00:00Z");
+    const map = buildSitemap({
+      origin,
+      products: [],
+      legalPages: [
+        { path: "/legal/cgv", updatedAt: cgv },
+        { path: "/legal/cookies", updatedAt: cookies },
+      ],
+    });
+    const byUrl = Object.fromEntries(map.map((e) => [e.url, e.lastModified]));
+    expect(byUrl[`${origin}/legal/cgv`]).toEqual(cgv);
+    expect(byUrl[`${origin}/legal/cookies`]).toEqual(cookies);
+    expect(byUrl[`${origin}/legal`]).toEqual(cookies);
+  });
+
+  it("la source du sitemap liste les cinq pages légales", async () => {
+    const { legalPages } = await sitemapSource(testDb);
+    expect(legalPages.map((p) => p.path)).toEqual([
+      "/legal/mentions-legales",
+      "/legal/cgv",
+      "/legal/confidentialite",
+      "/legal/cookies",
+      "/legal/retractation",
+    ]);
+  });
+
   it("aucune URL privée", () => {
     const map = buildSitemap({ origin, products: [{ slug: "serum", updatedAt: new Date() }] });
     for (const entry of map) expect(isPrivatePath(new URL(entry.url).pathname), entry.url).toBe(false);

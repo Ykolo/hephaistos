@@ -1,6 +1,7 @@
 import { ActionError } from "../errors";
 import type { Tx } from "../db";
 import type { ProductCategory, ProductView } from "@/lib/products";
+import { LEGAL_PAGES, legalPageDates } from "@/lib/content-blocks";
 import type { Category, ImageRole, Prisma } from "@/generated/prisma/client";
 import { displayFor, pricingSelect, recordPriceChange, type PricingRow } from "./promotions";
 
@@ -648,6 +649,7 @@ export async function publishedRatingSummary(
 export async function sitemapSource(db: Tx): Promise<{
   products: { slug: string; updatedAt: Date }[];
   legalUpdatedAt: Date | null;
+  legalPages: { path: string; updatedAt: Date }[];
 }> {
   const [products, company, content] = await Promise.all([
     db.product.findMany({
@@ -656,11 +658,21 @@ export async function sitemapSource(db: Tx): Promise<{
       select: { slug: true, updatedAt: true },
     }),
     db.companySettings.findUnique({ where: { id: "singleton" }, select: { updatedAt: true } }),
-    db.contentBlock.aggregate({ _max: { updatedAt: true } }),
+    db.contentBlock.findMany({
+      where: { key: { in: LEGAL_PAGES.map((p) => p.key) } },
+      select: { key: true, title: true, bodyMd: true, version: true, updatedAt: true },
+    }),
   ]);
-  const dates = [company?.updatedAt, content._max.updatedAt].filter((d): d is Date => d instanceof Date);
+  // Une date par page légale (HEP-81) : celle de son texte, ou celle des
+  // réglages entreprise s'il les cite et qu'ils sont plus récents.
+  const legalPages = legalPageDates(content, company?.updatedAt ?? null).map(({ path, updatedAt }) => ({
+    path,
+    updatedAt,
+  }));
+  const dates = legalPages.map((p) => p.updatedAt);
   return {
     products,
     legalUpdatedAt: dates.length ? new Date(Math.max(...dates.map((d) => d.getTime()))) : null,
+    legalPages,
   };
 }

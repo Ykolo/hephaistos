@@ -236,6 +236,26 @@ async function OrderDetail({ searchParams }: { searchParams: SearchParams }) {
             )}
           </section>
 
+          {/* Les CGV opposables au client : celles du jour de sa commande (HEP-81). */}
+          <section>
+            <h2 className={heading}>CGV</h2>
+            {order.cgvVersion != null ? (
+              <p className="m-0 text-[13px] leading-[1.7]">
+                <Link
+                  href={adminRoutes.contentVersion("legal.cgv", order.cgvVersion)}
+                  className="underline underline-offset-4"
+                >
+                  Version {order.cgvVersion}
+                </Link>{" "}
+                en vigueur à la commande.
+              </p>
+            ) : (
+              <p className="m-0 text-[13px] text-muted-ink">
+                Texte initial du site, antérieur au premier enregistrement des CGV dans l&apos;admin.
+              </p>
+            )}
+          </section>
+
           <section>
             <h2 className={heading}>Expéditions</h2>
             {order.shipments.length === 0 ? (

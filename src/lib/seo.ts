@@ -117,14 +117,18 @@ export function buildSitemap(input: {
   products: readonly SitemapProduct[];
   /** Dernière modification des textes légaux (réglages entreprise, contenus éditables). */
   legalUpdatedAt?: Date | null;
+  /** Une ligne par page légale (HEP-81), chacune avec sa propre date. */
+  legalPages?: readonly { path: string; updatedAt: Date }[];
 }): MetadataRoute.Sitemap {
   const catalogUpdatedAt = latest(input.products.map((p) => p.updatedAt));
+  const legalPages = input.legalPages ?? [];
+  const legalHubUpdatedAt = latest([input.legalUpdatedAt, ...legalPages.map((p) => p.updatedAt)]);
   const pages: MetadataRoute.Sitemap = STATIC_PAGES.map(({ path, priority }) => {
     const lastModified =
       path === routes.home || path === routes.shop
         ? catalogUpdatedAt
         : path === routes.legal
-          ? latest([input.legalUpdatedAt])
+          ? legalHubUpdatedAt
           : undefined;
     return {
       url: `${input.origin}${path === "/" ? "" : path}`,
@@ -139,5 +143,11 @@ export function buildSitemap(input: {
     priority: 0.8,
   }));
 
-  return [...pages, ...products].filter((entry) => !isPrivatePath(new URL(entry.url).pathname));
+  const legal: MetadataRoute.Sitemap = legalPages.map((p) => ({
+    url: `${input.origin}${p.path}`,
+    lastModified: p.updatedAt,
+    priority: 0.2,
+  }));
+
+  return [...pages, ...legal, ...products].filter((entry) => !isPrivatePath(new URL(entry.url).pathname));
 }
