@@ -7,6 +7,7 @@ import { computeTotals, type Totals } from "./pricing";
 import { claimDiscountForOrder } from "./discounts";
 import { shippingForOrder } from "./shipping";
 import { currentVatRate } from "./company";
+import { sellingPrices } from "./promotions";
 import type { ConsentSnapshot } from "./consent";
 import type { Address } from "@/lib/validation/address";
 
@@ -150,11 +151,18 @@ export async function createOrder(
   // Les montants passent par le moteur de prix (HEP-47), jamais par une
   // addition écrite ici : le total de la commande doit être au centime celui
   // que le client a vu dans son panier.
-  const lines = cart.items.map((item) => ({
-    productId: item.product.id,
-    qty: item.qty,
-    unitPriceCents: item.product.priceCents,
-  }));
+  // Le prix **payé** à cet instant, promotion comprise (HEP-76) — celui que le
+  // panier affichait, et celui qui sera figé sur la ligne.
+  const prices = await sellingPrices(tx, cart.items.map((i) => i.product.id), new Date());
+  const lines = cart.items.map((item) => {
+    const price = prices.get(item.product.id);
+    return {
+      productId: item.product.id,
+      qty: item.qty,
+      unitPriceCents: price?.priceCents ?? item.product.priceCents,
+      discountable: !price?.onPromotion,
+    };
+  });
 
   // Le code du panier est **revalidé ici**, sous verrou (HEP-75) : il a pu
   // expirer, ou être pris par un autre client, depuis qu'il a été saisi. La
@@ -179,14 +187,14 @@ export async function createOrder(
     vatRateBps: input.vatRateBps ?? (await currentVatRate(tx)),
   });
 
-  const items: OrderItemSnapshot[] = cart.items.map((item) => ({
+  const items: OrderItemSnapshot[] = cart.items.map((item, index) => ({
     productId: item.product.id,
     // Les trois recopies qui font tout l'intérêt du modèle. `product.name` lu
     // par relation à l'affichage montrerait le nom d'aujourd'hui sur une
     // commande d'il y a six mois.
     nameSnapshot: item.product.name,
     skuSnapshot: item.product.sku,
-    priceCentsSnapshot: item.product.priceCents,
+    priceCentsSnapshot: lines[index].unitPriceCents,
     qty: item.qty,
   }));
 

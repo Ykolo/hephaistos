@@ -148,6 +148,18 @@ async function main() {
       create: { slug: p.slug, ...data },
     });
 
+    // Historique du prix de base (HEP-76) : une ligne quand le prix change
+    // (ou n'a jamais été tracé). Sans elle, aucun prix barré ne pourrait être
+    // calculé, et toute promotion serait refusée.
+    const lastPrice = await db.priceChange.findFirst({
+      where: { productId: product.id },
+      orderBy: { at: "desc" },
+      select: { priceCents: true },
+    });
+    if (lastPrice?.priceCents !== p.priceCents) {
+      await db.priceChange.create({ data: { productId: product.id, priceCents: p.priceCents, actorId: "@seed" } });
+    }
+
     // Bénéfices et images sont remplacés en bloc : le seed doit être rejouable
     // sans accumuler de doublons.
     await db.productBenefit.deleteMany({ where: { productId: product.id } });
@@ -207,6 +219,12 @@ async function main() {
       position: catalogue.length,
     },
   });
+
+  if ((await db.priceChange.count({ where: { productId: coffret.id } })) === 0) {
+    await db.priceChange.create({
+      data: { productId: coffret.id, priceCents: coffret.priceCents, actorId: "@seed" },
+    });
+  }
 
   const components = await db.product.findMany({
     where: { slug: { in: catalogue.map((p) => p.slug) } },

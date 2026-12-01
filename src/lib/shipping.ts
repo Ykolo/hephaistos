@@ -151,7 +151,7 @@ export function priceCart(input: {
   const selected = input.method ? (options.find((o) => o.method === input.method) ?? null) : null;
 
   const totals = computeTotals({
-    lines: input.lines.map(({ productId, qty, unitPriceCents }) => ({ productId, qty, unitPriceCents })),
+    lines: input.lines.map(({ productId, qty, unitPriceCents, discountable }) => ({ productId, qty, unitPriceCents, discountable })),
     discount: input.discount,
     shipping: selected,
     vatRateBps: input.vatRateBps,

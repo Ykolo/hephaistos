@@ -46,7 +46,17 @@ export interface ProductView {
 
   /** Montants en centimes. Le formatage passe par `src/lib/format.ts`. */
   priceCents: number;
+  /**
+   * Prix barré, **calculé** : le plus bas prix pratiqué sur les 30 jours
+   * précédant la promotion (directive Omnibus, HEP-76). `null` hors promotion.
+   */
   compareAtCents: number | null;
+  /** Réduction affichée, arrondie vers le bas. */
+  percentOff: number | null;
+  /** Fin de la promotion en cours. */
+  promoEndsAt: Date | null;
+  /** Prochain début ou fin de promotion : le cache du catalogue expire là. */
+  nextPriceChangeAt: Date | null;
   volumeMl: number | null;
 
   availability: ProductAvailability;

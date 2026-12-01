@@ -35,6 +35,12 @@ export type PricingLine = {
    * Elle sera *extraite* du total, jamais ajoutée par-dessus.
    */
   unitPriceCents: number;
+  /**
+   * `false` : la ligne est déjà en promotion directe (HEP-76) et un code promo
+   * ne s'y ajoute pas — non cumulables, décision commerciale actée (HEP-76).
+   * Absent = remisable.
+   */
+  discountable?: boolean;
 };
 
 /**
@@ -212,10 +218,12 @@ export function computeTotals(input: ComputeTotalsInput): Totals {
 
   if (discount) {
     // Les lignes que la remise peut toucher : tout le panier, ou le seul
-    // produit ciblé. La ventilation ne portera que sur celles-là.
-    const eligible = discount.productId
+    // produit ciblé — hors lignes déjà en promotion (HEP-76), où un code ne
+    // se cumule pas. La ventilation ne portera que sur celles-là.
+    const eligible = (discount.productId
       ? lines.filter((l) => l.productId === discount.productId)
-      : lines;
+      : lines
+    ).filter((l) => l.discountable !== false);
     const baseCents = eligible.reduce((n, l) => n + l.lineTotalCents, 0);
 
     // Le minimum se juge sur le panier entier, pas sur la base éligible :
