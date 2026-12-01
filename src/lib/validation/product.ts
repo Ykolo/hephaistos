@@ -70,22 +70,6 @@ const euroToCents = z
     return Math.round(euros * 100);
   });
 
-const optionalEuroToCents = z
-  .string()
-  .optional()
-  .transform((raw, ctx) => {
-    if (raw === undefined || raw.trim() === "") return null;
-    const euros = parseEuros(raw);
-    if (euros === null || euros <= 0) {
-      ctx.addIssue({
-        code: "custom",
-        message: "Le prix barré doit être un nombre supérieur à zéro.",
-      });
-      return z.NEVER;
-    }
-    return Math.round(euros * 100);
-  });
-
 const positiveInt = (label: string) =>
   z.string({ error: `${label} est requis.` }).transform((raw, ctx) => {
     const cleaned = raw.trim().replace(/\s/g, "");
@@ -152,8 +136,11 @@ export const productFormSchema = z
       { error: "La disponibilité est requise." },
     ),
 
+    /**
+     * Prix de base. Le prix barré ne se saisit plus : il se calcule depuis
+     * l'historique des prix et les promotions (directive Omnibus, HEP-76).
+     */
     priceCents: euroToCents,
-    compareAtCents: optionalEuroToCents,
 
     /**
      * Obligatoire : c'est ce qui permet de calculer le prix à l'unité de
@@ -187,13 +174,6 @@ export const productFormSchema = z
     seoTitle: optionalText(70),
     seoDescription: optionalText(160),
   })
-  .refine(
-    (v) => v.compareAtCents === null || v.compareAtCents > v.priceCents,
-    {
-      error: "Le prix barré doit être supérieur au prix de vente.",
-      path: ["compareAtCents"],
-    },
-  )
   /**
    * Pas de précommande sans date annoncée.
    *
@@ -315,4 +295,27 @@ export const reorderSchema = z.object({
   slugs: z
     .array(z.string().min(1))
     .min(1, { error: "Aucun produit à réordonner." }),
+});
+
+/**
+ * Promotion directe (HEP-76). Les dates arrivent en ISO, converties par le
+ * navigateur depuis l'heure locale saisie : « du 1er au 15 » veut dire minuit
+ * à Paris, pas minuit UTC.
+ */
+const isoDate = (label: string) =>
+  z
+    .string({ error: `${label} est requise.` })
+    .refine((v) => !Number.isNaN(Date.parse(v)), { error: `${label} n'est pas valide.` })
+    .transform((v) => new Date(v));
+
+export const promotionSchema = z.object({
+  productSlug: z.string().min(1),
+  priceCents: euroToCents,
+  startsAt: isoDate("La date de début"),
+  endsAt: isoDate("La date de fin"),
+});
+
+export const cancelPromotionSchema = z.object({
+  productSlug: z.string().min(1),
+  promotionId: z.uuid({ error: "Promotion invalide." }),
 });

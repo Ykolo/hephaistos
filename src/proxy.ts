@@ -5,8 +5,12 @@ import {
   checkAdminAccess,
   denialRedirect,
 } from "@/server/admin-guard";
+import { goneResponse, isGoneProductSlug } from "@/server/gone-products";
 
 /**
+ * Deux rôles : la 410 des fiches retirées (HEP-100, ci-dessous), et la porte
+ * d'entrée de `/admin`.
+ *
  * Porte d'entrée de `/admin` (HEP-78).
  *
  * Le proxy passe sur **chaque** requête, y compris les navigations côté
@@ -19,6 +23,17 @@ import {
  */
 export async function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
+
+  // Fiche retirée : 410 avant tout rendu (HEP-100). Le motif exclut les
+  // sous-chemins (image de partage) : seule la fiche elle-même est concernée.
+  const product = PRODUCT_PATH.exec(pathname);
+  if (product) {
+    // Pas de décodage : un slug n'a que [a-z0-9-], et un `%` mal formé
+    // ferait lever `decodeURIComponent`.
+    return (await isGoneProductSlug(product[1]))
+      ? goneResponse()
+      : NextResponse.next();
+  }
 
   // La page de connexion doit rester accessible sans session.
   if (pathname === ADMIN_LOGIN_PATH) return NextResponse.next();
@@ -37,6 +52,8 @@ export async function proxy(request: NextRequest) {
   return NextResponse.redirect(new URL(target, request.url));
 }
 
+const PRODUCT_PATH = /^\/produit\/([^/]+)$/;
+
 export const config = {
-  matcher: ["/admin", "/admin/:path*"],
+  matcher: ["/admin", "/admin/:path*", "/produit/:slug"],
 };

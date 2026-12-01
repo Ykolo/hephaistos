@@ -39,8 +39,13 @@ describe("robots.txt", () => {
 
   it("l'origine canonique ignore un localhost recopié sur Vercel", () => {
     expect(canonicalOrigin({ ...PROD, NEXT_PUBLIC_SITE_URL: "http://localhost:3000" })).toBe("https://hephaistosparis.com");
+    // L'apex est le domaine canonique (HEP-100) : un `www` recopié dans une
+    // variable n'en fait pas une seconde version du site.
     expect(canonicalOrigin({ ...PROD, NEXT_PUBLIC_SITE_URL: "https://www.hephaistosparis.com/" })).toBe(
-      "https://www.hephaistosparis.com",
+      "https://hephaistosparis.com",
+    );
+    expect(canonicalOrigin({ ...PROD, VERCEL_PROJECT_PRODUCTION_URL: "www.hephaistosparis.com" })).toBe(
+      "https://hephaistosparis.com",
     );
     expect(canonicalOrigin({})).toBe("http://localhost:3000");
   });

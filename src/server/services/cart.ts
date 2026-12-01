@@ -5,6 +5,7 @@ import { activeShippingRates } from "./shipping";
 import { currentVatRate } from "./company";
 import { priceCart, type CartShipping } from "@/lib/shipping";
 import { availableUnits } from "./stock";
+import { sellingPrices } from "./promotions";
 import {
   checkDiscount,
   findDiscount,
@@ -396,8 +397,10 @@ export type CartLine = {
   slug: string;
   name: string;
   qty: number;
-  /** Prix unitaire **relu en base**, jamais transmis par le client. */
+  /** Prix unitaire **payé**, relu en base — promotion comprise (HEP-76). */
   unitPriceCents: number;
+  /** `false` : déjà en promotion, un code promo ne s'y ajoute pas. */
+  discountable: boolean;
   lineTotalCents: number;
   image: string;
   /**
@@ -498,11 +501,18 @@ export async function getCartView(db: Tx, token: string): Promise<CartView> {
 
   // Les montants ne sont jamais recalculés ici : le moteur de prix (HEP-47)
   // est la seule implémentation, du tiroir jusqu'à la facture.
-  const pricingLines = cart.items.map((item) => ({
-    productId: item.product.id,
-    qty: item.qty,
-    unitPriceCents: item.product.priceCents,
-  }));
+  // Prix **payés** à cet instant, promotions comprises (HEP-76) : les mêmes
+  // que la commande et Stripe facturent.
+  const prices = await sellingPrices(db, cart.items.map((i) => i.product.id), new Date());
+  const pricingLines = cart.items.map((item) => {
+    const price = prices.get(item.product.id);
+    return {
+      productId: item.product.id,
+      qty: item.qty,
+      unitPriceCents: price?.priceCents ?? item.product.priceCents,
+      discountable: !price?.onPromotion,
+    };
+  });
   const discount = cart.discountCode
     ? await cartDiscount(db, cart.discountCode, pricingLines)
     : null;
@@ -529,7 +539,8 @@ export async function getCartView(db: Tx, token: string): Promise<CartView> {
       slug: p.slug,
       name: p.name,
       qty: item.qty,
-      unitPriceCents: p.priceCents,
+      unitPriceCents: pricingLines[index].unitPriceCents,
+      discountable: pricingLines[index].discountable,
       lineTotalCents: totals.lines[index].lineTotalCents,
       image: p.images[0]?.blobUrl ?? "",
       availableUnits: units,
@@ -605,12 +616,14 @@ export async function applyDiscountCode(
     select: { qty: true, product: { select: { id: true, priceCents: true } } },
   });
 
+  const prices = await sellingPrices(db, items.map((i) => i.product.id), new Date());
   const check = await checkDiscount(db, {
     code: rawCode,
     lines: items.map((i) => ({
       productId: i.product.id,
       qty: i.qty,
-      unitPriceCents: i.product.priceCents,
+      unitPriceCents: prices.get(i.product.id)?.priceCents ?? i.product.priceCents,
+      discountable: !prices.get(i.product.id)?.onPromotion,
     })),
     email: options.email,
   });

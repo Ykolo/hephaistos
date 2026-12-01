@@ -11,6 +11,13 @@ export const routes = {
   legal: "/legal",
 } as const;
 
+/**
+ * Nom de la boutique dans le fil d'Ariane des fiches. Partagé entre le fil
+ * affiché et son `BreadcrumbList` JSON-LD (HEP-99), qui doivent dire la même
+ * chose.
+ */
+export const SHOP_BREADCRUMB_LABEL = "Les Fondations";
+
 /** Compte client (HEP-63). Hors sitemap, `noindex` sur chaque page. */
 export const accountRoutes = {
   signIn: "/connexion",

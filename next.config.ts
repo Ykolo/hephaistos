@@ -8,6 +8,11 @@ const nextConfig: NextConfig = {
   // le catalogue est lu en base mais rendu comme du statique, et invalidé par
   // étiquette à chaque écriture admin plutôt qu'au redéploiement.
   cacheComponents: true,
+  // Une seule forme d'URL, sans barre oblique finale (HEP-100) : `/boutique/`
+  // répond 308 vers `/boutique`. C'est le comportement par défaut de Next,
+  // écrit ici pour qu'un changement soit un choix et non un accident — les
+  // canoniques, le sitemap et les liens internes supposent tous cette forme.
+  trailingSlash: false,
   images: {
     remotePatterns: [
       // Vercel Blob — destination des images produit (HEP-43). Le motif est

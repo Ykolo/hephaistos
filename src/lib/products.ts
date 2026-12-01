@@ -6,6 +6,9 @@
  * aucune raison de connaître le stock, le poids d'expédition ou le SKU, et les
  * lui envoyer reviendrait à publier des informations commerciales internes
  * dans le HTML de chaque page.
+ *
+ * Seule exception, le **SKU** : il est imprimé sur l'emballage et attendu par
+ * les données structurées (HEP-99). Ce n'est pas une information interne.
  */
 
 export type ProductCategory = "Nettoyage" | "Soin ciblé" | "Hydratation";
@@ -22,6 +25,8 @@ export type ProductAvailability =
 export interface ProductView {
   /** Identifiant d'URL — `nettoyant`, `serum`, `creme`. */
   slug: string;
+  /** Référence publique, reprise dans le JSON-LD `Product` (HEP-99). */
+  sku: string;
   name: string;
 
   /** `BUNDLE` = coffret : il n'a pas de stock propre, il consomme celui de ses composants. */
@@ -41,7 +46,17 @@ export interface ProductView {
 
   /** Montants en centimes. Le formatage passe par `src/lib/format.ts`. */
   priceCents: number;
+  /**
+   * Prix barré, **calculé** : le plus bas prix pratiqué sur les 30 jours
+   * précédant la promotion (directive Omnibus, HEP-76). `null` hors promotion.
+   */
   compareAtCents: number | null;
+  /** Réduction affichée, arrondie vers le bas. */
+  percentOff: number | null;
+  /** Fin de la promotion en cours. */
+  promoEndsAt: Date | null;
+  /** Prochain début ou fin de promotion : le cache du catalogue expire là. */
+  nextPriceChangeAt: Date | null;
   volumeMl: number | null;
 
   availability: ProductAvailability;

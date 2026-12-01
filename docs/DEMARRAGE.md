@@ -156,6 +156,27 @@ le sitemap ne liste que les produits publiés, avec leurs dates réelles, et
 suit l'admin sans redéploiement (étiquette de cache `products`). Une route
 privée ajoutée au site doit l'être aussi dans `PRIVATE_PATHS`.
 
+Les URL de fiche ne cassent jamais (HEP-100). Le slug se modifie dans
+l'admin : l'ancien part dans `ProductSlugHistory` et répond **308** vers la
+fiche, sans chaîne de redirections après plusieurs renommages. Un slug,
+vivant ou ancien, n'appartient qu'à un seul produit. Une fiche **archivée**
+répond **410** depuis le proxy (`src/server/gone-products.ts`, liste gardée
+une minute en mémoire), sous son slug actuel comme sous les anciens ; un
+brouillon reste une simple 404. Les URL n'ont pas de barre oblique finale :
+`/boutique/` redirige en 308 vers `/boutique`.
+
+Les données structurées JSON-LD (HEP-99) sortent toutes de
+`src/lib/seo/jsonld.ts`, rendues par `<JsonLd>` : `Organization` dans le
+layout (réglages entreprise, logo servi par `/logo.png`), `Product` +
+`Offer` et `BreadcrumbList` sur les fiches. Aucune page n'écrit son JSON-LD à
+la main. Le prix déclaré est `priceCents`, lu sur le même objet que la fiche
+affichée — jamais le prix barré. Un produit « bientôt disponible » n'a pas de
+disponibilité déclarée, et `AggregateRating` n'apparaît qu'avec des avis
+**publiés** (étiquette de cache `reviews`, à invalider par la modération de
+HEP-90). Les réseaux sociaux (`sameAs`) se renseignent dans `SOCIAL_PROFILES`
+une fois les comptes ouverts. Après une mise en ligne, passer chaque fiche
+dans le test des résultats enrichis de Google.
+
 ## Les tests
 
 ```bash
@@ -177,8 +198,9 @@ Les tests écrivent et suppriment des données. Deux protections :
 Si la suite se plaint d'une table manquante, c'est que la base jetable n'a pas
 les dernières migrations : `bun run db:migrate`.
 
-Les tests du moteur de prix (`tests/pricing.test.ts`) sont les seuls à ne pas
-avoir besoin de base du tout — la fonction est pure.
+Les tests du moteur de prix (`tests/pricing.test.ts`) et du JSON-LD
+(`tests/jsonld.test.ts`) n'ont pas besoin de base du tout — les fonctions sont
+pures.
 
 ## Avant de pousser
 

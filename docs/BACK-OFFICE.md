@@ -78,9 +78,8 @@ dans l'URL), accroche, description.
 la règle pour la vente aux particuliers en France. Le prix que tu saisis est
 exactement celui que le client paie.
 
-Le « prix barré » est prévu pour les promotions — l'ancien prix, montré rayé à
-côté du nouveau. Le champ est enregistré, mais **la boutique ne l'affiche pas
-encore** : le remplir n'a aujourd'hui aucun effet visible.
+Chaque changement de prix est **gardé en historique** : c'est lui qui permet
+d'afficher un prix barré honnête (voir « Les promotions »).
 
 Le volume en millilitres sert à afficher le prix aux 100 ml, obligatoire en
 cosmétique.
@@ -112,6 +111,31 @@ précautions.
 
 **Le référencement** — Titre et description qui apparaissent dans Google. Laissés
 vides, ils sont déduits du nom et de la description.
+
+### Les promotions
+
+En bas de la fiche produit : un prix promotionnel, une date de début, une date
+de fin. La promotion **démarre et s'arrête toute seule** ; le site affiche le
+prix barré, le prix promo, le pourcentage et un badge « Offre ». Le client paie
+le prix promo, au panier comme chez Stripe, et le prix aux 100 ml suit.
+
+**Le prix barré ne se tape pas : il se calcule.** La loi (directive Omnibus,
+2022) impose qu'il soit le **prix le plus bas pratiqué au cours des 30 jours
+précédant la promotion**. Afficher un prix barré jamais pratiqué est une
+pratique commerciale trompeuse, et l'amende se chiffre en dizaines de milliers
+d'euros. Le site le calcule donc depuis l'historique réel — y compris les
+promotions précédentes — et **refuse** une promotion qui ne serait pas une vraie
+réduction (par exemple : baisser à 15 €, remonter à 20 € une semaine, puis
+annoncer « 18 € au lieu de 20 € »).
+
+Deux promotions ne peuvent pas se chevaucher. « Arrêter » met fin à une
+promotion en cours, « Annuler » supprime une promotion programmée ; dans les
+deux cas elle reste dans l'historique, parce qu'elle a été (ou aurait été) un
+prix pratiqué.
+
+**Promotion et code promo ne se cumulent pas** : un code ne réduit que les
+articles au prix normal. C'est une décision commerciale prise (décembre 2026),
+pas un réglage : la changer demande une modification du site.
 
 ### Les photos
 

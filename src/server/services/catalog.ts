@@ -2,6 +2,7 @@ import { ActionError } from "../errors";
 import type { Tx } from "../db";
 import type { ProductCategory, ProductView } from "@/lib/products";
 import type { Category, ImageRole, Prisma } from "@/generated/prisma/client";
+import { displayFor, pricingSelect, recordPriceChange, type PricingRow } from "./promotions";
 
 /**
  * Lecture du catalogue public.
@@ -22,14 +23,14 @@ const CATEGORY_LABEL: Record<Category, ProductCategory> = {
 /** Ce que la projection publique a besoin de lire, et rien de plus. */
 const productSelect = {
   slug: true,
+  sku: true,
   kind: true,
   stock: true,
   name: true,
   tagline: true,
   description: true,
   category: true,
-  priceCents: true,
-  compareAtCents: true,
+  ...pricingSelect,
   volumeMl: true,
   availability: true,
   preorderShipsAt: true,
@@ -55,14 +56,13 @@ const productSelect = {
 
 type ProductRow = {
   slug: string;
+  sku: string;
   kind: "SIMPLE" | "BUNDLE";
   stock: number;
   name: string;
   tagline: string | null;
   description: string;
   category: Category;
-  priceCents: number;
-  compareAtCents: number | null;
   volumeMl: number | null;
   availability: ProductView["availability"];
   preorderShipsAt: Date | null;
@@ -75,7 +75,7 @@ type ProductRow = {
   benefits: { label: string }[];
   images: { blobUrl: string; role: ImageRole }[];
   components: { qty: number; component: { stock: number } }[];
-};
+} & PricingRow;
 
 /**
  * Stock vendable — **calculé** pour un coffret, jamais lu sur lui.
@@ -95,7 +95,8 @@ function computeAvailableUnits(row: ProductRow): number {
   );
 }
 
-function toView(row: ProductRow): ProductView {
+function toView(row: ProductRow, now: Date): ProductView {
+  const price = displayFor(row, now);
   const byRole = (role: ImageRole) =>
     row.images.find((i) => i.role === role)?.blobUrl;
 
@@ -108,14 +109,20 @@ function toView(row: ProductRow): ProductView {
 
   return {
     slug: row.slug,
+    sku: row.sku,
     name: row.name,
     kind: row.kind,
     availableUnits: units,
     category: CATEGORY_LABEL[row.category],
     tagline: row.tagline,
     description: row.description,
-    priceCents: row.priceCents,
-    compareAtCents: row.compareAtCents,
+    // Prix payé à cet instant, promotion comprise, et prix barré **calculé**
+    // (directive Omnibus) — jamais une valeur saisie (HEP-76).
+    priceCents: price.priceCents,
+    compareAtCents: price.compareAtCents,
+    percentOff: price.percentOff,
+    promoEndsAt: price.promoEndsAt,
+    nextPriceChangeAt: price.nextChangeAt,
     volumeMl: row.volumeMl,
     // Un coffret annoncé en stock mais dont un composant manque doit
     // s'afficher épuisé : le client ne doit pas découvrir la rupture au
@@ -146,25 +153,26 @@ function toView(row: ProductRow): ProductView {
  * seule garantie qu'un brouillon ne fuite jamais sur le site public, quelle
  * que soit la page qui appelle.
  */
-export async function listPublishedProducts(db: Tx): Promise<ProductView[]> {
+export async function listPublishedProducts(db: Tx, now: Date = new Date()): Promise<ProductView[]> {
   const rows = await db.product.findMany({
     where: { status: "PUBLISHED" },
     orderBy: [{ position: "asc" }, { name: "asc" }],
     select: productSelect,
   });
-  return rows.map(toView);
+  return rows.map((row) => toView(row, now));
 }
 
 /** Un produit publié par son slug, ou `null` s'il n'existe pas ou n'est pas publié. */
 export async function findPublishedProductBySlug(
   db: Tx,
   slug: string,
+  now: Date = new Date(),
 ): Promise<ProductView | null> {
   const row = await db.product.findFirst({
     where: { slug, status: "PUBLISHED" },
     select: productSelect,
   });
-  return row ? toView(row) : null;
+  return row ? toView(row, now) : null;
 }
 
 // --- Administration --------------------------------------------------------
@@ -227,7 +235,6 @@ type ProductWriteData = {
   status: "DRAFT" | "PUBLISHED" | "ARCHIVED";
   availability: ProductView["availability"];
   priceCents: number;
-  compareAtCents: number | null;
   volumeMl: number;
   weightGrams: number;
   preorderShipsAt: Date | null;
@@ -249,11 +256,15 @@ export async function upsertProduct(
   db: Tx,
   data: ProductWriteData,
   actorId: string,
-): Promise<{ id: string; created: boolean }> {
-  const existing = await db.product.findUnique({
-    where: { slug: data.slug },
-    select: { id: true },
-  });
+  /** Fiche modifiée. Absent à la création — ou pour retrouver la fiche par son slug. */
+  id?: string,
+): Promise<{ id: string; created: boolean; previousSlug: string | null }> {
+  const existing = id
+    ? await db.product.findUnique({ where: { id }, select: { id: true, slug: true } })
+    : await db.product.findUnique({ where: { slug: data.slug }, select: { id: true, slug: true } });
+  if (id && !existing) throw new ActionError("NOT_FOUND", "Ce produit est introuvable.");
+
+  await assertSlugAvailable(db, data.slug, existing?.id ?? null);
 
   if (!existing) {
     // `position` en fin de liste : un nouveau produit ne doit pas s'insérer
@@ -274,14 +285,30 @@ export async function upsertProduct(
       },
     });
 
-    return { id: product.id, created: true };
+    // Premier prix pratiqué : la base du calcul des prix barrés (HEP-76).
+    await recordPriceChange(db, { productId: product.id, priceCents: data.priceCents, actorId });
+
+    return { id: product.id, created: true, previousSlug: null };
   }
 
   const before = await db.product.findUniqueOrThrow({
     where: { id: existing.id },
   });
 
+  const renamed = before.slug !== data.slug;
+  if (renamed) {
+    // Revenir à un ancien slug le sort de l'historique : il redevient vivant,
+    // et un slug n'est jamais à la fois vivant et redirigé.
+    await db.productSlugHistory.deleteMany({ where: { slug: data.slug, productId: existing.id } });
+    await db.productSlugHistory.create({ data: { slug: before.slug, productId: existing.id } });
+  }
+
   await db.product.update({ where: { id: existing.id }, data });
+  if (before.priceCents !== data.priceCents) {
+    // Historique du prix de base (HEP-76) : sans lui, le prix barré d'une
+    // promotion ne pourrait pas être le plus bas pratiqué sur 30 jours.
+    await recordPriceChange(db, { productId: existing.id, priceCents: data.priceCents, actorId });
+  }
 
   const changes: Record<string, Prisma.InputJsonValue> = {};
   for (const [key, value] of Object.entries(data)) {
@@ -308,7 +335,78 @@ export async function upsertProduct(
     });
   }
 
-  return { id: existing.id, created: false };
+  return { id: existing.id, created: false, previousSlug: renamed ? before.slug : null };
+}
+
+/**
+ * Un slug ne peut servir qu'à une seule fiche, **anciennes URL comprises** :
+ * reprendre l'ancien slug d'un autre produit détournerait ses liens et son
+ * référencement vers une fiche qui n'a rien à voir.
+ */
+async function assertSlugAvailable(db: Tx, slug: string, productId: string | null): Promise<void> {
+  const [live, past] = await Promise.all([
+    db.product.findUnique({ where: { slug }, select: { id: true, name: true } }),
+    db.productSlugHistory.findUnique({
+      where: { slug },
+      select: { productId: true, product: { select: { name: true } } },
+    }),
+  ]);
+  if (live && live.id !== productId) {
+    throw new ActionError("VALIDATION", `L'identifiant « ${slug} » est déjà celui de « ${live.name} ».`, {
+      slug: "Déjà utilisé par un autre produit.",
+    });
+  }
+  if (past && past.productId !== productId) {
+    throw new ActionError(
+      "VALIDATION",
+      `« ${slug} » est une ancienne adresse de « ${past.product.name} », qui y redirige encore.`,
+      { slug: "Ancienne adresse d'un autre produit : ses liens y mènent toujours." },
+    );
+  }
+}
+
+/**
+ * Ce que devient une URL de fiche (HEP-100).
+ *
+ * - `live` : fiche publiée, servie normalement ;
+ * - `moved` : ancien slug d'une fiche publiée → 308 vers `slug` ;
+ * - `gone` : fiche archivée, sous son slug actuel ou un ancien → 410 ;
+ * - `unknown` : jamais publiée (brouillon) ou inexistante → 404.
+ *
+ * Un ancien slug d'une fiche archivée répond directement `gone`, sans passer
+ * par une redirection vers une page qui répondrait 410 à son tour.
+ */
+export type ProductPathStatus =
+  | { status: "live" }
+  | { status: "moved"; slug: string }
+  | { status: "gone" }
+  | { status: "unknown" };
+
+export async function resolveProductPath(db: Tx, slug: string): Promise<ProductPathStatus> {
+  const product = await db.product.findUnique({ where: { slug }, select: { status: true } });
+  if (product) {
+    if (product.status === "PUBLISHED") return { status: "live" };
+    return product.status === "ARCHIVED" ? { status: "gone" } : { status: "unknown" };
+  }
+  const past = await db.productSlugHistory.findUnique({
+    where: { slug },
+    select: { product: { select: { slug: true, status: true } } },
+  });
+  if (!past) return { status: "unknown" };
+  if (past.product.status === "PUBLISHED") return { status: "moved", slug: past.product.slug };
+  return past.product.status === "ARCHIVED" ? { status: "gone" } : { status: "unknown" };
+}
+
+/**
+ * Tous les slugs qui doivent répondre 410 : ceux des fiches archivées, et
+ * leurs anciens slugs. Lu par le proxy, qui le garde une minute en mémoire.
+ */
+export async function goneProductSlugs(db: Tx): Promise<string[]> {
+  const archived = await db.product.findMany({
+    where: { status: "ARCHIVED" },
+    select: { slug: true, slugHistory: { select: { slug: true } } },
+  });
+  return archived.flatMap((p) => [p.slug, ...p.slugHistory.map((h) => h.slug)]);
 }
 
 /**
@@ -522,6 +620,31 @@ export async function listPublishedSlugs(db: Tx): Promise<string[]> {
  * dernière modification des textes légaux. Un brouillon ou un archivé n'y
  * figure jamais — Google ne doit pas recevoir d'URL en 404.
  */
+/**
+ * Note des avis **publiés** d'un produit, pour l'`AggregateRating` du JSON-LD
+ * (HEP-99). `null` tant qu'il n'y en a aucun : la note n'est jamais écrite en
+ * dur, et un produit sans avis réel n'en déclare pas.
+ *
+ * Google exige que les avis notés soient visibles sur la page : leur
+ * affichage sur la fiche arrive avec HEP-90, en même temps que le dépôt —
+ * avant lui, aucun avis ne peut être publié.
+ */
+export async function publishedRatingSummary(
+  db: Tx,
+  slug: string,
+): Promise<{ count: number; average: number } | null> {
+  const product = await db.product.findUnique({ where: { slug }, select: { id: true } });
+  if (!product) return null;
+  const agg = await db.review.aggregate({
+    where: { productId: product.id, status: "PUBLISHED" },
+    _count: { _all: true },
+    _avg: { rating: true },
+  });
+  const count = agg._count._all;
+  const average = agg._avg.rating;
+  return count > 0 && average != null ? { count, average } : null;
+}
+
 export async function sitemapSource(db: Tx): Promise<{
   products: { slug: string; updatedAt: Date }[];
   legalUpdatedAt: Date | null;
