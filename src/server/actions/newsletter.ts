@@ -10,6 +10,7 @@ import { RATE_LIMITS } from "../ratelimit";
 import { db } from "../db";
 import { sendEmail } from "../email";
 import { currentIpHash } from "../ip";
+import { onNewsletterUnsubscribed } from "../marketing";
 import { absoluteUrl } from "../site-url";
 import { confirmationEmail, subscribe, unsubscribe } from "../services/newsletter";
 
@@ -51,9 +52,13 @@ export const subscribeNewsletter = action(
   { name: "newsletter.subscribe", rateLimit: RATE_LIMITS.newsletter, botProtection: true },
 );
 
-/** Le bouton de la page `/desinscription`. */
+/** Le bouton de la page `/desinscription`. Brevo bloque le contact après la réponse (HEP-77). */
 export const unsubscribeNewsletter = action(
   z.object({ token: z.string().min(1).max(100) }),
-  async ({ token }) => ({ result: await unsubscribe(db, token) }),
+  async ({ token }) => {
+    const result = await unsubscribe(db, token);
+    if (result === "unsubscribed") after(() => onNewsletterUnsubscribed(token));
+    return { result };
+  },
   { name: "newsletter.unsubscribe" },
 );

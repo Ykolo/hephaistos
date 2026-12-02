@@ -122,7 +122,10 @@ describe("checkout.session.completed", () => {
     expect(paid.invoice?.totalCents).toBe(order.totalCents);
     expect((await testDb.product.findUniqueOrThrow({ where: { id: product.id } })).stock).toBe(8);
     expect(await testDb.cartItem.count({ where: { cartId: cart.id } })).toBe(0);
-    expect(outcome.effects).toEqual([{ kind: "email", template: "commande-confirmee", orderId: order.id }]);
+    expect(outcome.effects).toEqual([
+      { kind: "email", template: "commande-confirmee", orderId: order.id },
+      { kind: "marketing", orderId: order.id },
+    ]);
   });
 
   it("le même événement rejoué trois fois : une seule vente, une seule facture", async () => {

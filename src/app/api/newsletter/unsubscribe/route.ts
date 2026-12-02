@@ -1,4 +1,6 @@
+import { after } from "next/server";
 import { db } from "@/server/db";
+import { onNewsletterUnsubscribed } from "@/server/marketing";
 import { unsubscribe } from "@/server/services/newsletter";
 
 /**
@@ -12,5 +14,7 @@ import { unsubscribe } from "@/server/services/newsletter";
 export async function POST(request: Request) {
   const token = new URL(request.url).searchParams.get("token");
   const result = await unsubscribe(db, token);
+  // Brevo bloque le contact après la réponse (HEP-77).
+  if (result === "unsubscribed" && token) after(() => onNewsletterUnsubscribed(token));
   return Response.json({ ok: result !== "invalid" }, { status: result === "invalid" ? 404 : 200 });
 }
