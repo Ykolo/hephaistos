@@ -44,6 +44,9 @@ async function AdminGate({ children }: { children: React.ReactNode }) {
           <Link href={adminRoutes.orders} className="underline underline-offset-4">
             Commandes
           </Link>
+          <Link href={adminRoutes.customers} className="underline underline-offset-4">
+            Clients
+          </Link>
           <Link href="/admin/produits" className="underline underline-offset-4">
             Produits
           </Link>

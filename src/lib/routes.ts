@@ -42,6 +42,9 @@ export const adminRoutes = {
   order: (number: string) => `/admin/commandes/fiche?numero=${encodeURIComponent(number)}`,
   packingSlip: (number: string) =>
     `/admin/commandes/preparation?numero=${encodeURIComponent(number)}`,
+  /** Fiches clients (HEP-74). L'identifiant, jamais l'email, dans l'URL. */
+  customers: "/admin/clients",
+  customer: (id: string) => `/admin/clients/fiche?id=${encodeURIComponent(id)}`,
 } as const;
 
 export const mainNav = [
