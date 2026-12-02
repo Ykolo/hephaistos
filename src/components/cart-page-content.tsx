@@ -149,7 +149,12 @@ function CartContent() {
             le total n'est pas encore le montant à payer.
           */}
           {cart.totals.shippingKnown ? (
-            <CheckoutForm totalCents={cart.totals.totalCents} disabled={cart.hasUnavailableLines} />
+            <CheckoutForm
+              totalCents={cart.totals.totalCents}
+              disabled={cart.hasUnavailableLines}
+              lines={cart.lines}
+              coupon={cart.discount?.pricing ? cart.discount.code : null}
+            />
           ) : (
             <p className="m-0 text-[12px] leading-[1.5] text-muted-ink">
               Choisissez un mode de livraison pour passer commande.

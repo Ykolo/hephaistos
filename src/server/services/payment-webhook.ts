@@ -26,7 +26,9 @@ import { decrementStock, expandToStockLines, oversellStock } from "./stock";
 export type WebhookEffect =
   | { kind: "email"; template: string; orderId: string }
   /** Alerte `stripe-webhook` : un humain doit agir (rupture, montant, annulée payée…). */
-  | { kind: "alert"; message: string; orderId: string | null };
+  | { kind: "alert"; message: string; orderId: string | null }
+  /** Achat à remonter à Meta CAPI / GA4 Measurement Protocol (HEP-95). */
+  | { kind: "tracking"; event: "purchase"; orderId: string };
 
 export type WebhookOutcome = {
   /** `duplicate` : événement déjà traité, Stripe le rejoue — on répond 200 sans rien refaire. */
@@ -177,6 +179,8 @@ async function confirmPayment(tx: Tx, session: Stripe.Checkout.Session): Promise
       totalCents: true,
       taxCents: true,
       discountCode: true,
+      consentAnalytics: true,
+      consentMarketing: true,
       items: { orderBy: { id: "asc" }, select: { productId: true, qty: true, nameSnapshot: true } },
     },
   });
@@ -279,6 +283,11 @@ async function confirmPayment(tx: Tx, session: Stripe.Checkout.Session): Promise
   }
 
   if (transition.email) effects.push({ kind: "email", template: transition.email, orderId: order.id });
+  // Mesure serveur de l'achat (HEP-95), seulement si le client y a consenti
+  // au checkout. L'envoi lui-même part après la réponse, hors transaction.
+  if (order.consentMarketing || order.consentAnalytics) {
+    effects.push({ kind: "tracking", event: "purchase", orderId: order.id });
+  }
   return effects;
 }
 

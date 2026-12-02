@@ -1,8 +1,10 @@
 import { after } from "next/server";
 import { db } from "@/server/db";
-import { captureCritical } from "@/server/observability";
+import { captureCritical, captureError } from "@/server/observability";
 import { sendOrderEmail } from "@/server/order-emails";
 import { handleStripeEvent, type WebhookEffect } from "@/server/services/payment-webhook";
+import { sendPurchaseTracking, serverTrackingConfig } from "@/server/services/tracking";
+import { siteOrigin } from "@/server/site-url";
 import { verifyStripeEvent } from "@/server/stripe";
 
 /**
@@ -54,6 +56,17 @@ async function runEffects(effects: WebhookEffect[], eventId: string): Promise<vo
       captureCritical("stripe-webhook", new Error(effect.message), {
         eventId,
         ...(effect.orderId ? { orderId: effect.orderId } : {}),
+      });
+      continue;
+    }
+    if (effect.kind === "tracking") {
+      // Ne lève jamais : un Meta ou un Google indisponible est journalisé,
+      // la commande n'en sait rien (HEP-95).
+      await sendPurchaseTracking(db, effect.orderId, {
+        config: serverTrackingConfig(),
+        origin: siteOrigin() ?? "",
+        fetch,
+        onError: captureError,
       });
       continue;
     }

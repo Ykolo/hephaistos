@@ -4,6 +4,7 @@ import { checkoutSchema } from "@/lib/validation/checkout";
 import { action } from "../action";
 import { getSession } from "../auth-guards";
 import { readCartToken } from "../cart-session";
+import { currentAttribution } from "../attribution";
 import { currentConsent } from "../consent";
 import { db } from "../db";
 import { ActionError } from "../errors";
@@ -39,12 +40,15 @@ export const beginCheckout = action(
     const session = await getSession();
 
     try {
+      const consent = await currentConsent(db);
       return await startCheckout(db, stripeGateway, {
         cartToken,
         email: session?.user.email ?? input.email,
         userId: session?.user.id,
         shippingAddress: input.shippingAddress,
-        consent: await currentConsent(db),
+        consent,
+        // `_fbp`, `_fbc`, `_ga` recopiés sur la commande (HEP-95, HEP-96).
+        attribution: await currentAttribution(consent),
         origin,
       });
     } catch (error) {

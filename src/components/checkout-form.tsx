@@ -3,6 +3,8 @@
 import { useState } from "react";
 import { authClient } from "@/lib/auth-client";
 import { formatPriceCompact } from "@/lib/format";
+import { track } from "@/lib/tracking/client";
+import type { CartLine } from "@/server/services/cart";
 
 /**
  * Coordonnées avant le paiement (HEP-58).
@@ -30,7 +32,18 @@ const label = "mb-1.5 block text-[10.5px] uppercase tracking-[.14em] text-muted-
 const input =
   "w-full border border-line-strong bg-paper px-3 py-2.5 text-[14px] outline-none focus:border-ink aria-[invalid=true]:border-red-700";
 
-export function CheckoutForm({ totalCents, disabled }: { totalCents: number; disabled: boolean }) {
+export function CheckoutForm({
+  totalCents,
+  disabled,
+  lines,
+  coupon,
+}: {
+  totalCents: number;
+  disabled: boolean;
+  /** Pour la mesure `begin_checkout` (HEP-94) ; aucun montant n'est envoyé au serveur. */
+  lines: CartLine[];
+  coupon: string | null;
+}) {
   const { data: session } = authClient.useSession();
   const accountEmail = session?.user.email ?? null;
 
@@ -73,6 +86,14 @@ export function CheckoutForm({ totalCents, disabled }: { totalCents: number; dis
       });
       const result = await res.json();
       if (result.ok) {
+        // Mesuré une fois la commande acceptée : un formulaire refusé n'est
+        // pas un passage au paiement.
+        track({
+          name: "begin_checkout",
+          valueCents: totalCents,
+          coupon,
+          items: lines.map((l) => ({ id: l.sku, name: l.name, priceCents: l.unitPriceCents, qty: l.qty })),
+        });
         // On quitte la page : le bouton reste désactivé jusqu'au départ.
         window.location.assign(result.data.url);
         return;

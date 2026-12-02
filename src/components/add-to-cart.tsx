@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useAddToCart } from "@/lib/cart-queries";
 import { useUIStore } from "@/store/ui-store";
+import { track } from "@/lib/tracking/client";
 import type { ProductAvailability } from "@/lib/products";
 
 /**
@@ -52,7 +53,17 @@ export function AddToCart({
       {
         // Le tiroir ne s'ouvre qu'en cas de succès : l'ouvrir avant la réponse
         // montrerait un panier qui ne contient pas encore l'article.
-        onSuccess: () => openCart(),
+        onSuccess: (cart) => {
+          // Nom, référence et prix payé relus dans la réponse du serveur.
+          const line = cart.lines.find((l) => l.slug === slug);
+          if (line) {
+            track({
+              name: "add_to_cart",
+              item: { id: line.sku, name: line.name, priceCents: line.unitPriceCents, qty },
+            });
+          }
+          openCart();
+        },
         onError: (e) => setError(e.message),
       },
     );
