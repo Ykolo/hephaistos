@@ -5,6 +5,7 @@ import type { Address } from "@/lib/validation/address";
 import { ActionError } from "../errors";
 import { prepareCartForCheckout } from "./cart";
 import type { ConsentSnapshot } from "./consent";
+import type { OrderAttribution } from "@/lib/tracking/attribution";
 import { cartIdempotencyKey, placeOrder } from "./orders";
 
 /**
@@ -201,6 +202,7 @@ export type StartCheckoutInput = {
   billingAddress?: Address;
   userId?: string;
   consent?: ConsentSnapshot;
+  attribution?: OrderAttribution;
   /** Origine publique du site, pour les URL de retour. */
   origin: string;
 };

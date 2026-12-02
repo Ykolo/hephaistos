@@ -54,7 +54,9 @@ function fakeGateway(): CheckoutGateway {
 }
 
 /** Panier rempli, commande `PENDING` et sa session — l'état juste avant le paiement. */
-async function checkedOut(opts: { stock?: number; qty?: number } = {}) {
+async function checkedOut(
+  opts: { stock?: number; qty?: number } & Pick<Parameters<typeof startCheckout>[2], "consent" | "attribution"> = {},
+) {
   const product = await createTestProduct({ stock: opts.stock ?? 10 });
   const cartToken = `test-${randomBytes(12).toString("base64url")}`;
   await addItem(testDb, cartToken, product.slug, opts.qty ?? 2);
@@ -65,6 +67,8 @@ async function checkedOut(opts: { stock?: number; qty?: number } = {}) {
     email: "client@example.com",
     shippingAddress: ADDRESS,
     origin: "https://hephaistosparis.com",
+    consent: opts.consent,
+    attribution: opts.attribution,
   });
   const order = await testDb.order.findUniqueOrThrow({ where: { number: result.orderNumber } });
   const cart = await testDb.cart.findUniqueOrThrow({ where: { token: cartToken } });
@@ -123,6 +127,18 @@ describe("checkout.session.completed", () => {
     expect((await testDb.product.findUniqueOrThrow({ where: { id: product.id } })).stock).toBe(8);
     expect(await testDb.cartItem.count({ where: { cartId: cart.id } })).toBe(0);
     expect(outcome.effects).toEqual([{ kind: "email", template: "commande-confirmee", orderId: order.id }]);
+  });
+
+  it("consentement au checkout : attribution recopiée, mesure serveur renvoyée en effet (HEP-95)", async () => {
+    const fbp = "fb.1.1700000000000.1234567890";
+    const { order, cart } = await checkedOut({
+      consent: { analytics: false, marketing: true, at: new Date(), recordId: null },
+      attribution: { fbp, fbc: null, gaClientId: null, clientUserAgent: "vitest" },
+    });
+    expect(order).toMatchObject({ consentMarketing: true, fbp, clientUserAgent: "vitest" });
+
+    const outcome = await handleStripeEvent(testDb, stripeEvent("checkout.session.completed", paidSession(order, cart.id)));
+    expect(outcome.effects).toContainEqual({ kind: "tracking", event: "purchase", orderId: order.id });
   });
 
   it("le même événement rejoué trois fois : une seule vente, une seule facture", async () => {

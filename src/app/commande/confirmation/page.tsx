@@ -7,6 +7,7 @@ import { formatPrice } from "@/lib/format";
 import { db } from "@/server/db";
 import { findOrderByPublicToken } from "@/server/services/orders";
 import { OrderPendingRefresh } from "@/components/order-pending-refresh";
+import { TrackOnView } from "@/components/tracking";
 
 export const metadata: Metadata = {
   title: "Votre commande",
@@ -69,6 +70,25 @@ async function Confirmation({ searchParams }: { searchParams: SearchParams }) {
       </p>
 
       {order.status === "PENDING" && <OrderPendingRefresh />}
+
+      {/* Pixel Meta : même `eventID` que l'envoi serveur (HEP-95), Meta
+          fusionne les deux. Seulement une fois le paiement vu. */}
+      {paid && (
+        <TrackOnView
+          onceKey={`purchase:${order.number}`}
+          event={{
+            name: "purchase",
+            orderNumber: order.number,
+            valueCents: order.totalCents,
+            items: order.items.map((i) => ({
+              id: i.skuSnapshot,
+              name: i.nameSnapshot,
+              priceCents: i.priceCentsSnapshot,
+              qty: i.qty,
+            })),
+          }}
+        />
+      )}
 
       <ul className="m-0 mb-6 list-none border-t border-line-strong p-0 text-left">
         {order.items.map((item) => (

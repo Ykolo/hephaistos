@@ -9,6 +9,7 @@ import { NewsletterBand } from "@/components/newsletter-band";
 import { formatPriceCompact, formatPricePer100ml } from "@/lib/format";
 import { preorderNotice } from "@/lib/dates";
 import { AddToCart } from "@/components/add-to-cart";
+import { TrackOnView } from "@/components/tracking";
 import { routes, SHOP_BREADCRUMB_LABEL } from "@/lib/routes";
 import type { ProductView } from "@/lib/products";
 import { OfferBadge, ProductPrice } from "@/components/product-price";
@@ -84,6 +85,12 @@ export function ProductDetail({
 
   return (
     <div>
+      <TrackOnView
+        event={{
+          name: "view_item",
+          item: { id: current.sku, name: current.name, priceCents: current.priceCents, qty: 1 },
+        }}
+      />
       {/* breadcrumb */}
       <div className="mx-auto max-w-[1320px] px-5 pt-6 text-[11px] uppercase tracking-[.12em] text-muted-ink2 sm:px-14">
         <Link href={routes.home}>Accueil</Link>
