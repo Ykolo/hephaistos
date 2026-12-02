@@ -7,6 +7,8 @@ import { formatPrice } from "@/lib/format";
 import { db } from "@/server/db";
 import { findOrderByPublicToken } from "@/server/services/orders";
 import { OrderPendingRefresh } from "@/components/order-pending-refresh";
+import { OrderTracking } from "@/components/order-tracking";
+import { findShipmentsByPublicToken } from "@/server/services/order-tracking";
 
 export const metadata: Metadata = {
   title: "Votre commande",
@@ -55,6 +57,8 @@ async function Confirmation({ searchParams }: { searchParams: SearchParams }) {
   }
 
   const paid = order.status !== "PENDING" && order.status !== "CANCELED";
+  // Page de suivi du mail de confirmation (HEP-64) : lisible sans compte.
+  const shipments = await findShipmentsByPublicToken(db, token);
 
   return (
     <>
@@ -69,6 +73,13 @@ async function Confirmation({ searchParams }: { searchParams: SearchParams }) {
       </p>
 
       {order.status === "PENDING" && <OrderPendingRefresh />}
+
+      <OrderTracking
+        status={order.status}
+        shipments={shipments}
+        preorderShipsAt={order.isPreorder ? order.preorderShipsAt : null}
+        className="mb-10"
+      />
 
       <ul className="m-0 mb-6 list-none border-t border-line-strong p-0 text-left">
         {order.items.map((item) => (

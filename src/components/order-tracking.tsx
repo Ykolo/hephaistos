@@ -1,0 +1,98 @@
+import {
+  CUSTOMER_ORDER_STATUS,
+  carrierLabel,
+  safeTrackingUrl,
+  trackingSteps,
+} from "@/lib/order-tracking";
+import { cn } from "@/lib/utils";
+
+const dateFmt = new Intl.DateTimeFormat("fr-FR", {
+  day: "numeric",
+  month: "long",
+  timeZone: "Europe/Paris",
+});
+
+export type ShipmentView = {
+  carrier: string;
+  trackingNumber: string | null;
+  trackingUrl: string | null;
+  shippedAt: Date | null;
+  deliveredAt: Date | null;
+};
+
+/**
+ * Où en est la commande (HEP-64) : la frise des étapes, puis les colis.
+ * Même affichage dans l'espace client et sur la page de suivi sans compte.
+ */
+export function OrderTracking({
+  status,
+  shipments,
+  preorderShipsAt,
+  className,
+}: {
+  status: string;
+  shipments: ShipmentView[];
+  preorderShipsAt?: Date | null;
+  className?: string;
+}) {
+  const steps = trackingSteps(status);
+
+  return (
+    <div className={cn("text-left", className)}>
+      {steps ? (
+        <ol className="m-0 grid list-none grid-cols-5 gap-2 p-0" aria-label="Suivi de la commande">
+          {steps.map((step) => (
+            <li
+              key={step.label}
+              aria-current={step.current ? "step" : undefined}
+              className={cn(
+                "border-t-2 pt-2 text-[10.5px] uppercase leading-[1.4] tracking-[.08em]",
+                step.done ? "border-ink text-ink" : "border-line text-muted-ink",
+                step.current && "font-semibold",
+              )}
+            >
+              {step.label}
+            </li>
+          ))}
+        </ol>
+      ) : (
+        <p className="m-0 text-[14px]">
+          État : <strong className="font-semibold">{CUSTOMER_ORDER_STATUS[status] ?? status}</strong>
+        </p>
+      )}
+
+      {preorderShipsAt && (status === "PAID" || status === "PREPARING") && (
+        <p className="m-0 mt-4 text-[13px] text-muted-ink">
+          Précommande : expédition prévue à partir du {dateFmt.format(preorderShipsAt)}.
+        </p>
+      )}
+
+      {shipments.length > 0 && (
+        <ul className="m-0 mt-5 list-none p-0">
+          {shipments.map((shipment, i) => {
+            const url = safeTrackingUrl(shipment.trackingUrl);
+            return (
+              <li key={shipment.trackingNumber ?? i} className="border-b border-line py-3 text-[13px] leading-[1.6]">
+                <span className="font-semibold">{carrierLabel(shipment.carrier)}</span>
+                {shipment.trackingNumber && <span> — n° {shipment.trackingNumber}</span>}
+                {shipment.deliveredAt ? (
+                  <span className="text-muted-ink"> · livré le {dateFmt.format(shipment.deliveredAt)}</span>
+                ) : shipment.shippedAt ? (
+                  <span className="text-muted-ink"> · expédié le {dateFmt.format(shipment.shippedAt)}</span>
+                ) : null}
+                {url && (
+                  <>
+                    {" "}
+                    <a href={url} target="_blank" rel="noopener noreferrer" className="underline underline-offset-4">
+                      Suivre le colis
+                    </a>
+                  </>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
+}
