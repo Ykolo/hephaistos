@@ -501,6 +501,7 @@ model User {
   carts      Cart[]
   orders     Order[]
   addresses  Address[]
+  customers  Customer[]
 }
 
 model Session {
@@ -587,6 +588,39 @@ model Address {
   isDefault  Boolean @default(false)
 
   @@index([userId])
+}
+
+/// Fiche client en administration (HEP-74) : **une ligne par adresse email**,
+/// avec ou sans compte. Les achats sans compte sont regroupés ici par email,
+/// sinon la moitié de la clientèle resterait invisible.
+///
+/// `ordersCount` et `totalSpentCents` sont **dénormalisés** : la liste les
+/// affiche sans `COUNT` par ligne. Ils sont recalculés depuis les commandes à
+/// chaque changement d'état qui les touche (`refreshCustomer`), et
+/// `bun run customers:recompute` les remet tous d'aplomb.
+model Customer {
+  id              String    @id @default(uuid())
+  /// En minuscules : l'adresse saisie au tunnel ne l'est pas toujours.
+  email           String    @unique
+  /// Compte portant la même adresse, s'il existe. `SetNull` : supprimer le
+  /// compte (RGPD, HEP-68) ne fait pas disparaître l'historique d'achat.
+  user            User?     @relation(fields: [userId], references: [id], onDelete: SetNull)
+  userId          String?
+  /// Nom du compte, sinon celui de la dernière adresse de livraison.
+  name            String?
+  /// Commandes payées, ni annulées ni remboursées en totalité.
+  ordersCount     Int       @default(0)
+  /// Somme payée, remboursements partiels déduits.
+  totalSpentCents Int       @default(0)
+  firstOrderAt    DateTime?
+  lastOrderAt     DateTime?
+  /// Carnet de l'administration, jamais montré au client.
+  internalNote    String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@index([userId])
+  @@index([lastOrderAt])
 }
 
 /// Preuve du consentement newsletter — obligation RGPD (HEP-67).

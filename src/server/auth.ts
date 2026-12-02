@@ -16,7 +16,9 @@ import { db } from "./db";
 import { accountEmail, sendEmail, type EmailMessage } from "./email";
 import { ipHashFromHeaders } from "./ip";
 import { consumeRateLimit, RATE_LIMITS, type RateLimitRule } from "./ratelimit";
+import { captureError } from "./observability";
 import { attachGuestOrders } from "./services/account";
+import { refreshCustomer } from "./services/customers";
 import { mergeCartsOnSignIn } from "./services/cart-merge";
 import { siteOrigin, vercelOrigins } from "./site-url";
 
@@ -289,6 +291,21 @@ export const auth = betterAuth({
   },
 
   hooks: { before: rateLimitHook, after: afterSessionHook },
+
+  databaseHooks: {
+    user: {
+      create: {
+        // Fiche client (HEP-74) : un compte sans commande doit aussi se
+        // retrouver en administration. Jamais bloquant — une inscription ne
+        // doit pas échouer pour un compteur ; le recalcul rattrape l'oubli.
+        after: async (user) => {
+          await refreshCustomer(db, user.email).catch((error) =>
+            captureError(error, { hook: "customer.on-signup" }),
+          );
+        },
+      },
+    },
+  },
 
   plugins: [
     // TOTP (application d'authentification). Obligatoire pour un admin,
