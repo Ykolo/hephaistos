@@ -82,8 +82,18 @@ jobs:
       - name: Seed
         run: bun run db:seed
 
-      - name: Tests
-        run: bun run test
+      - name: Tests (avec couverture)
+        # Le seuil ne porte que sur le moteur de prix (HEP-83, cf.
+        # `vitest.config.mts`) : la couverture globale n'est pas une cible.
+        run: bun run test:coverage
+
+      - name: Rapport de couverture
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage
+          path: coverage/
+          retention-days: 14
 
       - name: Build
         # Le build lit le catalogue en base (`use cache`, HEP-45) : il a besoin
