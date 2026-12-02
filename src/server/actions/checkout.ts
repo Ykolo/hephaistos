@@ -12,6 +12,7 @@ import { RATE_LIMITS } from "../ratelimit";
 import { startCheckout } from "../services/checkout";
 import { siteOrigin } from "../site-url";
 import { isStripeConfigured, stripeGateway } from "../stripe";
+import { fakeStripeEnabled, fakeStripeGateway } from "../stripe-fake";
 
 /**
  * Passage au paiement (HEP-58), derrière `POST /api/checkout`.
@@ -26,7 +27,8 @@ export const beginCheckout = action(
     if (input.website) throw new ActionError("BOT_DETECTED", "Requête refusée.");
 
     // Avant toute écriture : sans Stripe, aucune commande ne doit naître.
-    if (!isStripeConfigured()) {
+    const fake = fakeStripeEnabled();
+    if (!fake && !isStripeConfigured()) {
       throw new ActionError("PAYMENT_FAILED", "Le paiement est momentanément indisponible.");
     }
     const origin = siteOrigin();
@@ -39,7 +41,7 @@ export const beginCheckout = action(
     const session = await getSession();
 
     try {
-      return await startCheckout(db, stripeGateway, {
+      return await startCheckout(db, fake ? fakeStripeGateway : stripeGateway, {
         cartToken,
         email: session?.user.email ?? input.email,
         userId: session?.user.id,
