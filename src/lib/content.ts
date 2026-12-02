@@ -32,7 +32,7 @@ export const legalContent: Record<LegalKey, { t: string; b: string }> = {
   cgv: { t: "Conditions générales de vente", b: "" },
   confid: {
     t: "Politique de confidentialité",
-    b: "Les données collectées (email, informations de commande) sont traitées conformément au RGPD, uniquement pour le traitement des commandes et, avec consentement, l'envoi de la newsletter. Vous disposez d'un droit d'accès, de rectification et de suppression. Aucune donnée n'est revendue à des tiers.",
+    b: "Les données collectées (email, informations de commande) sont traitées conformément au RGPD, uniquement pour le traitement des commandes et, avec consentement, l'envoi de la newsletter. Aucune donnée n'est revendue à des tiers. Vous disposez d'un droit d'accès, de rectification et de suppression : avec un compte, depuis « Mes données » (export immédiat, suppression en un clic) ; sans compte, en nous écrivant. Nous répondons sous un mois. Supprimer vos données ne fait pas disparaître vos factures : le code de commerce nous oblige à conserver dix ans les pièces comptables. Les deux obligations coexistent ainsi : compte, adresses, avis, inscription newsletter et messages sont effacés ; vos commandes sont gardées pour la comptabilité mais anonymisées — votre nom, votre email et votre adresse en sont retirés, seuls restent les articles, les montants et la TVA. Durées de conservation : paniers abandonnés 90 jours, inscription newsletter non confirmée 30 jours, journaux d'activité 12 mois, commandes et factures 10 ans, registre des demandes RGPD 5 ans.",
   },
   cookies: {
     t: "Gestion des cookies",

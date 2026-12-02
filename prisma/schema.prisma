@@ -806,3 +806,42 @@ enum ReviewStatus {
   PUBLISHED
   REJECTED
 }
+
+// --- RGPD (HEP-68) -----------------------------------------------------------
+
+/// Registre des demandes d'exercice de droits (HEP-68) : qui, quand, quoi.
+/// C'est la preuve à produire en cas de contrôle de la CNIL.
+///
+/// Aucune donnée directement identifiante : la personne est désignée par un
+/// HMAC de son adresse (`subjectHash`), qui permet de retrouver « a-t-on
+/// traité une demande pour cette adresse ? » sans garder l'adresse d'un
+/// client qui a demandé l'effacement. `userId` n'a pas de clé étrangère :
+/// la ligne doit survivre à la suppression du compte.
+model DataRequest {
+  id          String            @id @default(uuid())
+  kind        DataRequestKind
+  status      DataRequestStatus
+  /// `compte` (le client lui-même) ou `admin` (demande reçue par mail, courrier…).
+  channel     String
+  subjectHash String
+  userId      String?
+  /// Admin qui a traité la demande, ou le client lui-même.
+  actorId     String?
+  /// Ce qui a été fait : nombres de lignes, propagations, motif d'un refus.
+  summary     Json?
+  createdAt   DateTime          @default(now())
+  completedAt DateTime?
+
+  @@index([subjectHash])
+  @@index([createdAt])
+}
+
+enum DataRequestKind {
+  EXPORT
+  ERASURE
+}
+
+enum DataRequestStatus {
+  COMPLETED
+  REFUSED
+}
