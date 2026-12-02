@@ -74,6 +74,9 @@ async function AdminGate({ children }: { children: React.ReactNode }) {
           <Link href={adminRoutes.auditLog} className="underline underline-offset-4">
             Journal
           </Link>
+          <Link href={adminRoutes.rgpd} className="underline underline-offset-4">
+            RGPD
+          </Link>
           <Link href={adminRoutes.security} className="underline underline-offset-4">
             Sécurité
           </Link>
