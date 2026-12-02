@@ -49,3 +49,19 @@ export const mainNav = [
   { href: routes.histoire, label: "Histoire" },
   { href: routes.vision, label: "Vision" },
 ] as const;
+
+/**
+ * Avis clients (HEP-90). Paramètres de recherche plutôt que segments de
+ * chemin, pour la même raison que les commandes en admin.
+ */
+export const reviewRoutes = {
+  /** Formulaire de dépôt. `commande` : jeton du lien d'invitation. */
+  form: (params: { produit?: string; commande?: string } = {}) => {
+    const search = new URLSearchParams();
+    if (params.produit) search.set("produit", params.produit);
+    if (params.commande) search.set("commande", params.commande);
+    const query = search.toString();
+    return query ? `/avis/deposer?${query}` : "/avis/deposer";
+  },
+  admin: "/admin/avis",
+} as const;

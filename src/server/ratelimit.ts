@@ -33,7 +33,10 @@ export const RATE_LIMITS = {
   // Chaque choix de cookies écrit une preuve en base (HEP-93) : borné pour
   // qu'un script ne remplisse pas la table.
   consent: { limit: 20, windowSeconds: 10 * 60, by: "ip" },
-  review: { limit: 2, windowSeconds: 24 * 60 * 60, by: "ip" },
+  // Avis (HEP-90) : seul un acheteur peut en déposer, un par produit — le
+  // quota borne surtout les essais de jetons de commande. Assez large pour
+  // qu'un client évalue d'un coup les produits d'un coffret.
+  review: { limit: 5, windowSeconds: 60 * 60, by: "ip" },
   // Connexion (HEP-62) : deux règles, toutes deux appliquées. Par IP seule,
   // une attaque répartie sur mille adresses contre un même compte passerait
   // sous le radar ; par compte seul, une IP pourrait essayer mille comptes.

@@ -3,19 +3,41 @@ import { Reveal } from "@/components/reveal";
 import { NewsletterBand } from "@/components/newsletter-band";
 import { Eyebrow } from "@/components/primitives";
 import { pageMetadata } from "@/lib/metadata";
+import { RatingSummaryLine, ReviewItem } from "@/components/product-reviews";
+import { REVIEWS_DISCLOSURE } from "@/lib/reviews";
+import { getSiteReviews } from "@/server/catalog";
 
 export const metadata: Metadata = pageMetadata({
   title: "Avis & résultats",
-  description:
-    "Les premiers retours des testeurs du programme pilote Héphaïstos.",
+  description: "Les avis vérifiés des clients Héphaïstos, publiés sans filtre.",
   path: "/avis",
 });
 
-const reviews = [
-  "« Routine simple que je tiens enfin sur la durée. La peau respire. »",
-  "« Le sérum a matifié ma zone T en deux semaines. Convaincu. »",
-  "« Des textures premium. Un vrai moment pour soi le matin. »",
-];
+/**
+ * Avis publiés, tous produits (HEP-90) : les derniers d'abord, sans tri
+ * flatteur ni sélection. Une page sans avis le dit plutôt que d'en inventer.
+ */
+async function SiteReviews() {
+  const { reviews, rating } = await getSiteReviews();
+  return (
+    <section
+      aria-label="Avis clients"
+      className="mx-auto max-w-[900px] px-6 pb-[clamp(50px,7vw,90px)] sm:px-14"
+    >
+      <div className="mb-6">
+        <RatingSummaryLine rating={rating} />
+      </div>
+      {reviews.length > 0 && (
+        <div className="border-b border-line">
+          {reviews.map((r) => (
+            <ReviewItem key={r.id} review={r} />
+          ))}
+        </div>
+      )}
+      <p className="mt-6 text-[11.5px] leading-[1.7] text-muted-ink">{REVIEWS_DISCLOSURE}</p>
+    </section>
+  );
+}
 
 export default function AvisPage() {
   return (
@@ -29,27 +51,13 @@ export default function AvisPage() {
             Avis &amp; résultats
           </h1>
         </Reveal>
-        <Reveal delay={120} className="m-0 text-[14px] tracking-[.04em] text-gold">
-          Section prête — les avis vérifiés et photos avant / après seront
-          ajoutés au lancement.
+        <Reveal delay={120} className="m-0 text-[14px] tracking-[.04em] text-muted-ink">
+          Les avis de nos clients, tels qu&apos;ils les ont écrits.
         </Reveal>
       </section>
 
-      <section className="mx-auto max-w-[1100px] px-6 pb-[clamp(50px,7vw,90px)] sm:px-14">
-        <div className="grid grid-cols-1 gap-[clamp(20px,3vw,34px)] sm:grid-cols-3">
-          {reviews.map((r, i) => (
-            <Reveal key={i} delay={i * 80} className="bg-sand p-[34px]">
-              <div className="mb-4 tracking-[.2em]">★★★★★</div>
-              <p className="m-0 mb-5 font-serif text-[1.2rem] leading-[1.55] text-ink-soft">
-                {r}
-              </p>
-              <div className="text-[11px] uppercase tracking-[.16em] text-muted-ink">
-                Testeur pilote · Vérifié
-              </div>
-            </Reveal>
-          ))}
-        </div>
-      </section>
+      <SiteReviews />
+
 
       <section className="mx-auto max-w-[1100px] px-6 pb-[clamp(70px,10vw,130px)] sm:px-14">
         <Reveal className="mb-8 text-center">

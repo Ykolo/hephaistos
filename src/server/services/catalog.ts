@@ -625,9 +625,9 @@ export async function listPublishedSlugs(db: Tx): Promise<string[]> {
  * (HEP-99). `null` tant qu'il n'y en a aucun : la note n'est jamais écrite en
  * dur, et un produit sans avis réel n'en déclare pas.
  *
- * Google exige que les avis notés soient visibles sur la page : leur
- * affichage sur la fiche arrive avec HEP-90, en même temps que le dépôt —
- * avant lui, aucun avis ne peut être publié.
+ * Google exige que les avis notés soient visibles sur la page : la fiche
+ * les affiche (HEP-90), et `aggregateRating` attend le même seuil de
+ * `MIN_REVIEWS_FOR_AVERAGE` avis que l'affichage de la moyenne.
  */
 export async function publishedRatingSummary(
   db: Tx,
