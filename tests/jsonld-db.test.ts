@@ -7,7 +7,7 @@ import { cleanupTestProducts, createTestProduct, testDb } from "./helpers/db";
 
 const ORIGIN = "https://hephaistosparis.com";
 
-/** `Review` n'a pas de clé étrangère vers `Product` : ses lignes de test partent à la main. */
+/** Filet : les avis partent avec leur produit (cascade, HEP-90), sauf sur une base pas encore migrée. */
 async function cleanupReviews() {
   const products = await testDb.product.findMany({ where: { slug: { startsWith: "test-" } }, select: { id: true } });
   await testDb.review.deleteMany({ where: { productId: { in: products.map((p) => p.id) } } });
@@ -40,7 +40,8 @@ describe("depuis la base", () => {
     const review = (rating: number, status: "PENDING" | "PUBLISHED" | "REJECTED") => ({
       productId: product.id,
       authorName: "Test",
-      email: "test@example.com",
+      // Un avis par produit et par acheteur (HEP-90) : un email par ligne.
+      email: `test-${crypto.randomUUID().slice(0, 8)}@example.com`,
       rating,
       body: "Avis de test",
       status,

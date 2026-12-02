@@ -74,6 +74,7 @@ model Product {
   priceChanges PriceChange[]
   /// Anciennes URL, redirigées en permanence vers la fiche (HEP-100).
   slugHistory ProductSlugHistory[]
+  reviews     Review[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -290,6 +291,7 @@ model Order {
   invoice     Invoice?
   returns     ReturnRequest[]
   redemptions DiscountRedemption[]
+  reviews     Review[]
 
   createdAt DateTime  @default(now())
   paidAt    DateTime?
@@ -622,21 +624,34 @@ model Message {
   @@index([status, createdAt])
 }
 
+/// Avis client (HEP-90). Déposé uniquement par un acheteur du produit
+/// (`verifiedPurchase`), toujours en `PENDING`, publié après modération.
 model Review {
   id               String       @id @default(uuid())
+  // `Cascade` : un produit ne se supprime pas en production (il s'archive) ;
+  // seul un produit de test ou un brouillon jamais vendu peut l'être.
+  product          Product?     @relation(fields: [productId], references: [id], onDelete: Cascade)
   productId        String?
+  /// Nom affiché : prénom et initiale, jamais le nom complet.
   authorName       String
+  /// Email de la commande, en minuscules — jamais affiché publiquement.
   email            String
   rating           Int
   title            String?
   body             String
   status           ReviewStatus @default(PENDING)
   verifiedPurchase Boolean      @default(false)
+  // `SetNull` : une commande ne se supprime pas, mais un avis ne doit pas
+  // bloquer la purge d'une commande de test.
+  order            Order?       @relation(fields: [orderId], references: [id], onDelete: SetNull)
   orderId          String?
+  /// Motif de rejet, obligatoire pour rejeter (cadre DGCCRF).
   adminNote        String?
   createdAt        DateTime     @default(now())
   publishedAt      DateTime?
 
+  /// Un seul avis par produit et par acheteur.
+  @@unique([productId, email])
   @@index([productId, status])
   @@index([status, createdAt])
 }
