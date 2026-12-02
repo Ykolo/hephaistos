@@ -1,5 +1,6 @@
 import { after } from "next/server";
 import { db } from "@/server/db";
+import { onOrderPaid } from "@/server/marketing";
 import { captureCritical } from "@/server/observability";
 import { sendOrderEmail } from "@/server/order-emails";
 import { handleStripeEvent, type WebhookEffect } from "@/server/services/payment-webhook";
@@ -55,6 +56,11 @@ async function runEffects(effects: WebhookEffect[], eventId: string): Promise<vo
         eventId,
         ...(effect.orderId ? { orderId: effect.orderId } : {}),
       });
+      continue;
+    }
+    if (effect.kind === "marketing") {
+      // Brevo (HEP-77) : ne lève jamais, une panne est rattrapée par le cron.
+      await onOrderPaid(effect.orderId);
       continue;
     }
     // `sendEmail` alerte déjà sur son propre échec (canal `email`) ; la

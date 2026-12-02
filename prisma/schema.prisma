@@ -203,6 +203,9 @@ model Cart {
   // ne sait pas afficher un sélecteur de point relais.
   shippingMethod ShippingMethod?
   expiresAt      DateTime // libère les réservations de stock
+  // Panier abandonné déjà examiné par le cron Brevo (HEP-77) : signalé, ou
+  // écarté faute de consentement. Une fois par panier, jamais deux.
+  abandonedEventAt DateTime?
   createdAt      DateTime        @default(now())
   updatedAt      DateTime        @updatedAt
 
@@ -602,10 +605,13 @@ model Subscriber {
   tokenExpiresAt DateTime?
   ipHash         String? // SHA-256 salé, jamais l'IP brute
   userAgent      String?
+  // Null = Brevo n'est pas à jour pour cette adresse (HEP-77, cf.
+  // `src/server/services/marketing.ts`). Remis à null à chaque changement.
   brevoSyncedAt  DateTime?
   createdAt      DateTime         @default(now())
 
   @@index([status])
+  @@index([brevoSyncedAt])
 }
 
 model Message {

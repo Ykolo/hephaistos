@@ -26,7 +26,9 @@ import { decrementStock, expandToStockLines, oversellStock } from "./stock";
 export type WebhookEffect =
   | { kind: "email"; template: string; orderId: string }
   /** Alerte `stripe-webhook` : un humain doit agir (rupture, montant, annulée payée…). */
-  | { kind: "alert"; message: string; orderId: string | null };
+  | { kind: "alert"; message: string; orderId: string | null }
+  /** Commande payée : compteurs et événements Brevo, pour les seuls abonnés confirmés (HEP-77). */
+  | { kind: "marketing"; orderId: string };
 
 export type WebhookOutcome = {
   /** `duplicate` : événement déjà traité, Stripe le rejoue — on répond 200 sans rien refaire. */
@@ -279,6 +281,7 @@ async function confirmPayment(tx: Tx, session: Stripe.Checkout.Session): Promise
   }
 
   if (transition.email) effects.push({ kind: "email", template: transition.email, orderId: order.id });
+  effects.push({ kind: "marketing", orderId: order.id });
   return effects;
 }
 
