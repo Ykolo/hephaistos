@@ -41,7 +41,12 @@ test("checkout invité jusqu'à la page de paiement Stripe", async ({ page }) =>
   await page.getByRole("dialog", { name: "Panier" }).getByRole("link", { name: "Voir le panier" }).click();
   await expect(page).toHaveURL("/panier");
 
-  await page.getByRole("radio", { name: /Livraison à domicile/ }).check();
+  // Le choix part au serveur, qui recalcule le port : le bouton n'est coché
+  // qu'à sa réponse. `check()` exigerait un changement immédiat — on clique,
+  // puis on attend l'état confirmé.
+  const home = page.getByRole("radio", { name: /Livraison à domicile/ });
+  await home.click();
+  await expect(home).toBeChecked();
 
   await page.getByLabel("Email", { exact: true }).fill(email);
   await page.getByLabel("Prénom").fill("Paul");
