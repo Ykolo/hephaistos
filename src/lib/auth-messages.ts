@@ -29,6 +29,11 @@ export function authErrorMessage(
       return "Code incorrect.";
     case "INVALID_BACKUP_CODE":
       return "Code de secours incorrect ou déjà utilisé.";
+    // Espace client (HEP-64).
+    case "INVALID_PASSWORD":
+      return "Mot de passe actuel incorrect.";
+    case "SESSION_NOT_FRESH":
+      return "Par sécurité, reconnectez-vous avant de faire cette modification.";
     case "TOO_MANY_ATTEMPTS_REQUEST_NEW_CODE":
     case "ACCOUNT_LOCKED":
       return "Trop d'essais : le compte est temporairement verrouillé.";

@@ -25,6 +25,13 @@ export const accountRoutes = {
   forgotPassword: "/mot-de-passe-oublie",
   resetPassword: "/reinitialiser",
   home: "/compte",
+  /**
+   * Détail d'une commande (HEP-64). Numéro en paramètre de recherche, comme
+   * en administration : un segment dynamique rendrait le chrome bloquant.
+   */
+  order: (number: string) => `/compte/commande?numero=${encodeURIComponent(number)}`,
+  addresses: "/compte/adresses",
+  profile: "/compte/profil",
 } as const;
 
 /**

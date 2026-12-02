@@ -83,6 +83,10 @@ const QUOTAS: Record<string, AuthQuota[]> = {
     { name: "auth-email-ip", rule: RATE_LIMITS.signUp },
     { name: "auth-email", rule: RATE_LIMITS.authEmail },
   ],
+  // Espace client (HEP-64) : l'ancien mot de passe se devine aussi depuis une
+  // session volée, et chaque changement d'email fait partir un mail.
+  "/change-password": [{ name: "change-password", rule: RATE_LIMITS.login }],
+  "/change-email": [{ name: "auth-email-ip", rule: RATE_LIMITS.signUp }],
   "/two-factor/verify-totp": [{ name: "two-factor", rule: RATE_LIMITS.twoFactor }],
   "/two-factor/verify-backup-code": [{ name: "two-factor", rule: RATE_LIMITS.twoFactor }],
 };
@@ -248,6 +252,29 @@ export const auth = betterAuth({
   },
 
   user: {
+    /**
+     * Changement d'adresse depuis l'espace client (HEP-64), en deux clics :
+     * l'**ancienne** adresse approuve d'abord (un voleur de session ne peut
+     * pas détourner le compte en silence), puis la nouvelle est vérifiée par
+     * le mail de vérification habituel. L'adresse ne change qu'au second
+     * clic. Better Auth exige en plus une session récente (moins d'un jour).
+     */
+    changeEmail: {
+      enabled: true,
+      sendChangeEmailConfirmation: async ({ user, newEmail, url }) => {
+        deliverInBackground(
+          accountEmail({
+            to: user.email,
+            subject: "Changement d'adresse email",
+            intro: `Une demande vient d'être faite pour remplacer l'adresse de votre compte Héphaïstos par ${newEmail}.`,
+            cta: "Approuver le changement",
+            url,
+            outro:
+              "Après votre accord, un second lien sera envoyé à la nouvelle adresse pour la confirmer. Si vous n'êtes pas à l'origine de cette demande, ignorez ce message et changez votre mot de passe.",
+          }),
+        );
+      },
+    },
     additionalFields: {
       /**
        * `input: false` est la ligne qui compte : sans elle, un

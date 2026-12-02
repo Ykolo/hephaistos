@@ -3,8 +3,9 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { AccountSignOut } from "@/components/account/account-forms";
-import { AccountShell, asideLinkCls } from "@/components/account/shell";
+import { AccountNav, AccountShell, asideLinkCls } from "@/components/account/shell";
 import { formatPrice } from "@/lib/format";
+import { CUSTOMER_ORDER_STATUS as STATUS } from "@/lib/order-tracking";
 import { accountRoutes, routes } from "@/lib/routes";
 import { getSession } from "@/server/auth-guards";
 import { db } from "@/server/db";
@@ -14,18 +15,6 @@ export const metadata: Metadata = { title: "Mon compte" };
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 
-/** Libellés pour le client : ce qui compte pour lui, pas pour l'atelier. */
-const STATUS: Record<string, string> = {
-  PENDING: "En attente de paiement",
-  PAID: "Confirmée",
-  PREPARING: "En préparation",
-  SHIPPED: "Expédiée",
-  DELIVERED: "Livrée",
-  CANCELED: "Annulée",
-  REFUNDED: "Remboursée",
-  PARTIALLY_REFUNDED: "Remboursée en partie",
-};
-
 const dateFmt = new Intl.DateTimeFormat("fr-FR", {
   day: "numeric",
   month: "long",
@@ -34,9 +23,9 @@ const dateFmt = new Intl.DateTimeFormat("fr-FR", {
 });
 
 /**
- * Espace client, version minimale (HEP-63) : qui est connecté, et ses
- * commandes — y compris celles passées sans compte avant l'inscription.
- * Factures, adresses et détail d'une commande viennent avec HEP-64.
+ * Espace client (HEP-63, HEP-64) : qui est connecté, et ses commandes — y
+ * compris celles passées sans compte avant l'inscription. Chaque numéro mène
+ * au détail ; adresses et profil ont leur page.
  */
 export default function AccountPage({ searchParams }: { searchParams: SearchParams }) {
   return (
@@ -71,7 +60,7 @@ async function AccountContent({ searchParams }: { searchParams: SearchParams }) 
           <p className="m-0 text-muted-ink">{session.user.email}</p>
         )
       }
-      aside={<AccountSignOut />}
+      aside={<AccountNav extra={<AccountSignOut />} />}
     >
       <h2 className="m-0 mb-5 text-[11px] font-normal uppercase tracking-[.16em] text-muted-ink">
         Vos commandes
@@ -90,7 +79,9 @@ async function AccountContent({ searchParams }: { searchParams: SearchParams }) 
               key={order.number}
               className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1 border-b border-line py-4 text-[14px]"
             >
-              <span className="font-serif text-[1.1rem]">{order.number}</span>
+              <Link href={accountRoutes.order(order.number)} className="font-serif text-[1.1rem] underline-offset-4 hover:underline">
+                {order.number}
+              </Link>
               <span className="text-muted-ink">{dateFmt.format(order.createdAt)}</span>
               <span>{STATUS[order.status] ?? order.status}</span>
               <span className="tabular-nums">{formatPrice(order.totalCents)}</span>
