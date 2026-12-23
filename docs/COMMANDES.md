@@ -396,6 +396,24 @@ Le webhook met à jour le colis, pas la commande : le passage en `SHIPPED` /
 `DELIVERED` et les mails sont HEP-72. **Annuler une commande n'annule pas son
 étiquette** : le faire sur la fiche.
 
+### Le point relais (HEP-71)
+
+Choisi sur `/panier`, avant Stripe (`PickupPointPicker`). Le navigateur
+n'envoie qu'un **identifiant** ; l'adresse est relue chez Sendcloud
+(`services/pickup-points.ts`) puis copiée dans un `Shipment` `DRAFT`, créé avec
+la commande donc **avant le paiement**. `createShipment` reprend ce brouillon ;
+après une étiquette annulée, la suivante garde le même relais.
+
+- **Panne de Sendcloud** : code `SHIPPING_UNAVAILABLE`, le tunnel propose la
+  livraison à domicile.
+- **Retour de Stripe sans payer** : même panier, donc même commande.
+  `updatePendingDelivery` y remet l'adresse et le relais du dernier envoi, tant
+  qu'elle est `PENDING`. L'**email**, lui, reste celui du premier envoi : il
+  porte les limites des codes promo et il est déjà figé dans la session Stripe.
+- **Carte** : tuiles publiques de l'IGN (`data.geopf.fr`), chargées par le
+  navigateur du client, sans script ni clé. À citer dans la politique de
+  confidentialité : son adresse IP est transmise à l'IGN.
+
 ### Brancher le compte Sendcloud
 
 1. Créer une intégration « Sendcloud API » : clés dans `SENDCLOUD_PUBLIC_KEY`

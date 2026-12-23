@@ -37,6 +37,8 @@ export type ShipmentView = {
   trackingNumber: string | null;
   trackingUrl: string | null;
   lastError: string | null;
+  /** Relais choisi par le client (HEP-71), nom et adresse. */
+  pickupPoint: string | null;
   hasLabel: boolean;
   /** Dates déjà formatées : le navigateur n'a pas à connaître le fuseau. */
   shippedAt: string | null;
@@ -88,6 +90,7 @@ export function OrderShipments({
                   {s.weightGrams !== null && ` · ${s.weightGrams} g`}
                 </span>
               </div>
+              {s.pickupPoint && <p className="m-0 mt-2">{s.pickupPoint}</p>}
               {s.trackingNumber && (
                 <p className="m-0 mt-2">
                   Suivi{" "}

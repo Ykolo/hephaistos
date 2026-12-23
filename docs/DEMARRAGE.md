@@ -359,7 +359,8 @@ Toutes leurs clés peuvent rester vides en local :
   cours de confirmation » et le panier n'est pas vidé. `stripe trigger
   checkout.session.completed` rejoue un vrai événement signé ;
 - **Sendcloud** : sans clés, les étiquettes sont **simulées** (suivi `SIM…`,
-  PDF factice) ; en production, l'absence de clés est un refus. Avec les clés,
+  PDF factice), et cinq relais fictifs parisiens répondent à toute recherche ;
+  en production, l'absence de clés est un refus. Avec les clés,
   hors production, l'option est toujours `sendcloud:letter`, l'étiquette de
   test gratuite : aucun colis n'est facturé depuis un poste ou une preview.
   L'adresse de l'entreprise doit être remplie dans **Réglages**. Mise en

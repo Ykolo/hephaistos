@@ -124,7 +124,8 @@ export const config: VercelConfig = {
          *
          * `img-src` couvre Vercel Blob, et Shopify tant que la migration des
          * images n'est pas passée en production (HEP-23). `vercel.live` est
-         * la barre d'outils des previews.
+         * la barre d'outils des previews. `data.geopf.fr` : le fond de carte
+         * IGN du choix de point relais (HEP-71), des images seulement.
          *
          * Écrite d'un bloc, pour la même raison que `source` ci-dessus : une
          * valeur assemblée en JavaScript ne serait pas lue.
@@ -132,7 +133,7 @@ export const config: VercelConfig = {
         {
           key: "Content-Security-Policy-Report-Only",
           value:
-            "default-src 'self'; script-src 'self' 'unsafe-inline' https://vercel.live; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.public.blob.vercel-storage.com https://hephaistosparis.com; font-src 'self'; connect-src 'self' https://vercel.live; frame-src https://vercel.live; frame-ancestors 'none'; form-action 'self' https://checkout.stripe.com; base-uri 'self'; object-src 'none'",
+            "default-src 'self'; script-src 'self' 'unsafe-inline' https://vercel.live; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.public.blob.vercel-storage.com https://hephaistosparis.com https://data.geopf.fr; font-src 'self'; connect-src 'self' https://vercel.live; frame-src https://vercel.live; frame-ancestors 'none'; form-action 'self' https://checkout.stripe.com; base-uri 'self'; object-src 'none'",
         },
       ],
     },
