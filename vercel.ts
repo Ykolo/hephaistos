@@ -67,6 +67,9 @@ export const config: VercelConfig = {
     // Purge des inscriptions newsletter jamais confirmées (HEP-67). Quotidien,
     // comme l'autre : c'est la seule cadence que le plan Hobby accepte.
     { path: "/api/cron/newsletter", schedule: "30 4 * * *" },
+    // Durées de conservation RGPD (HEP-68) : paniers abandonnés, journal
+    // d'activité, registre échu. Quotidien, pour la même raison.
+    { path: "/api/cron/retention", schedule: "0 5 * * *" },
   ],
 
   headers: [

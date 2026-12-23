@@ -21,6 +21,7 @@ const SOURCE_LABEL: Record<(typeof NEWSLETTER_SOURCES)[number], string> = {
   produit: "Fiche produit",
   menu: "Menu",
   checkout: "Commande",
+  compte: "Espace client",
 };
 
 export default function AdminExportsPage() {

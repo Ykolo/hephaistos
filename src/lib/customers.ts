@@ -194,3 +194,6 @@ export function dedupeAddresses(addresses: readonly CustomerAddress[]): Customer
   }
   return kept;
 }
+
+/** Domaine des commandes anonymisées après une demande d'effacement (HEP-68). */
+export const ANONYMIZED_EMAIL_DOMAIN = "anonyme.invalid";

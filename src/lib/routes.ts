@@ -40,6 +40,10 @@ export const accountRoutes = {
   order: (number: string) => `/compte/commande?numero=${encodeURIComponent(number)}`,
   addresses: "/compte/adresses",
   profile: "/compte/profil",
+  /** Mes données (HEP-68) : export et suppression du compte. */
+  data: "/compte/donnees",
+  /** Téléchargement de l'export JSON — une route, pas une page. */
+  dataExport: "/api/compte/donnees",
 } as const;
 
 /**
@@ -60,6 +64,9 @@ export const adminRoutes = {
   login: "/admin/connexion",
   security: "/admin/securite",
   auditLog: "/admin/journal",
+  /** Registre et traitement des demandes RGPD (HEP-68). */
+  rgpd: "/admin/rgpd",
+  rgpdExport: "/api/admin/rgpd/export",
   orders: "/admin/commandes",
   order: (number: string) => `/admin/commandes/fiche?numero=${encodeURIComponent(number)}`,
   packingSlip: (number: string) =>

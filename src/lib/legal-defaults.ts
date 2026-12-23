@@ -119,14 +119,17 @@ Contact : {{societe.email}}
 # Durées de conservation
 
 - **Factures et pièces comptables : 10 ans** à compter de la clôture de l'exercice, comme l'impose l'article L123-22 du code de commerce. Supprimer votre compte n'efface donc pas vos factures.
-- Données de commande : 5 ans après la commande, délai de prescription de droit commun.
+- Commandes : 10 ans, avec leur facture. Si vous demandez l'effacement, elles sont anonymisées : votre nom, votre courriel et votre adresse en sont retirés, seuls restent les articles, les montants et la TVA.
+- Paniers abandonnés : 90 jours.
+- Journal d'activité de l'administration : 12 mois.
+- Registre des demandes relatives à vos données : 5 ans.
 - Compte client : jusqu'à sa suppression, ou 3 ans après votre dernière activité.
 - Newsletter : jusqu'à votre désinscription, ou 3 ans après votre dernier contact. Une inscription jamais confirmée est effacée après 30 jours.
 - Choix de cookies : 6 mois, puis la question vous est reposée.
 
 # Destinataires
 
-Vos données ne sont jamais vendues. Elles sont accessibles à nos équipes et aux prestataires qui nous permettent de vous servir, chacun pour sa seule mission : l'hébergeur du site ({{hebergeur.nom}}), notre base de données, Stripe pour le paiement, notre service d'envoi de courriels, notre outil de suivi des erreurs et les transporteurs. Google et Meta ne reçoivent des données que si vous avez accepté les cookies correspondants.
+Vos données ne sont jamais vendues. Elles sont accessibles à nos équipes et aux prestataires qui nous permettent de vous servir, chacun pour sa seule mission : l'hébergeur du site ({{hebergeur.nom}}), notre base de données, Stripe pour le paiement, notre service d'envoi de courriels, notre outil de suivi des erreurs et les transporteurs. Google et Meta ne reçoivent des données que si vous avez accepté les cookies correspondants. La carte des points relais est fournie par l'IGN, qui reçoit votre adresse IP quand elle s'affiche.
 
 Certains de ces prestataires sont établis hors de l'Union européenne, notamment aux États-Unis. Ces transferts sont encadrés par le cadre de protection des données UE–États-Unis ou par les clauses contractuelles types de la Commission européenne.
 
@@ -134,7 +137,7 @@ Certains de ces prestataires sont établis hors de l'Union européenne, notammen
 
 Vous pouvez accéder à vos données, les faire rectifier ou effacer, en limiter le traitement, vous y opposer, en demander la portabilité, retirer à tout moment votre consentement et définir des directives sur leur sort après votre décès.
 
-Écrivez-nous à {{societe.email}} : nous répondons sous un mois. Si vous estimez que vos droits ne sont pas respectés, vous pouvez saisir la CNIL ([www.cnil.fr](https://www.cnil.fr)).
+Avec un compte, la page « Mes données » permet d'exporter vos données et de les supprimer vous-même. Sans compte, écrivez-nous à {{societe.email}} : nous répondons sous un mois. Si vous estimez que vos droits ne sont pas respectés, vous pouvez saisir la CNIL ([www.cnil.fr](https://www.cnil.fr)).
 
 # Sécurité
 

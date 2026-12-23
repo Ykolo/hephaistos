@@ -50,6 +50,9 @@ export function AccountNav({ extra }: { extra?: React.ReactNode }) {
       <Link href={accountRoutes.profile} className={asideLinkCls}>
         Profil et sécurité
       </Link>
+      <Link href={accountRoutes.data} className={asideLinkCls}>
+        Mes données
+      </Link>
       {extra}
     </nav>
   );

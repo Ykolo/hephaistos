@@ -9,6 +9,7 @@ import {
   netPaidCents,
   normalizeEmail,
   sameStats,
+  ANONYMIZED_EMAIL_DOMAIN,
   type CustomerAddress,
   type CustomerStats,
 } from "@/lib/customers";
@@ -72,7 +73,8 @@ export async function refreshCustomer(
   rawEmail: string,
 ): Promise<{ id: string; before: CustomerStats; after: CustomerStats } | null> {
   const email = normalizeEmail(rawEmail);
-  if (!email) return null;
+  // Commande anonymisée (HEP-68) : la recalculer recréerait une fiche par commande.
+  if (!email || email.endsWith(`@${ANONYMIZED_EMAIL_DOMAIN}`)) return null;
 
   const locked = await tx.customer.upsert({
     where: { email },
