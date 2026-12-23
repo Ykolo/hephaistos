@@ -9,6 +9,7 @@ import { action } from "../action";
 import { db } from "../db";
 import { requireAdminAction } from "../admin-guard";
 import { recordAdminWrite } from "../audit";
+import { queueOrderEmail } from "../order-emails";
 import { cancelOrder, setInternalNote, transitionOrder } from "../services/orders";
 
 /**
@@ -18,8 +19,9 @@ import { cancelOrder, setInternalNote, transitionOrder } from "../services/order
  * remise en stock vivent dans `services/orders.ts`. Ces actions se contentent
  * de garder la porte, de valider l'entrée et d'ouvrir la transaction.
  *
- * Les mails que renvoient les transitions (`email`) ne partent pas encore :
- * la file d'envoi arrive avec HEP-66, et c'est elle qui les consommera.
+ * Les mails que renvoient les transitions (`email`) partent **après** le
+ * commit et après la réponse (HEP-66) : une transaction annulée n'envoie
+ * rien, et un Resend indisponible ne fait jamais échouer l'action.
  */
 
 /** Auteur des écritures : l'admin connecté, vérifié par `requireAdminAction`. */
@@ -32,7 +34,7 @@ export const changeOrderStatus = action(
   changeOrderStatusSchema,
   async ({ orderId, to, note }) => {
     const admin = await currentAdmin();
-    return db.$transaction(async (tx) => {
+    const changed = await db.$transaction(async (tx) => {
       const result = await transitionOrder(tx, { orderId, to, actor: admin, note });
       // `OrderEvent` raconte la vie de la commande ; `AuditLog` répond à
       // « qu'a fait cet admin ? ». Les deux, dans la même transaction.
@@ -45,6 +47,8 @@ export const changeOrderStatus = action(
       });
       return result;
     });
+    queueOrderEmail(orderId, changed.email);
+    return changed;
   },
   { name: "admin.order.status" },
 );
@@ -81,6 +85,7 @@ export const cancelOrderFromAdmin = action(
       });
       return cancelled;
     });
+    queueOrderEmail(orderId, result.email);
     return { restocked: result.restocked.length };
   },
   { name: "admin.order.cancel" },

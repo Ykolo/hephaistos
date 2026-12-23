@@ -1,4 +1,4 @@
-import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { randomBytes } from "node:crypto";
 import { auth } from "@/server/auth";
 import { CART_COOKIE } from "@/server/cart-session";
@@ -318,7 +318,14 @@ describe("réinitialisation du mot de passe", () => {
     const email = await verifiedAccount();
     await auth.api.requestPasswordReset({ body: { email, redirectTo: "/reinitialiser" }, headers: ip() });
     // Lien de l'email : …/reset-password/<jeton>?callbackURL=/reinitialiser
-    const token = linkIn(lastMailTo(email, "Réinitialiser")!.text).pathname.split("/").pop()!;
+    // L'envoi part en arrière-plan et lit d'abord les mentions légales (HEP-66) :
+    // on attend qu'il arrive dans la boîte d'envoi plutôt que de supposer qu'il y est déjà.
+    const mail = await vi.waitFor(() => {
+      const found = lastMailTo(email, "Réinitialiser");
+      if (!found) throw new Error("mail de réinitialisation pas encore envoyé");
+      return found;
+    });
+    const token = linkIn(mail.text).pathname.split("/").pop()!;
 
     await auth.api.resetPassword({ body: { token, newPassword: "un tout nouveau mot de passe" } });
     await expect(
