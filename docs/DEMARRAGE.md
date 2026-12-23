@@ -183,24 +183,63 @@ dans le test des résultats enrichis de Google.
 bun run test           # toute la suite
 bun run test:watch     # en continu
 bun run test tests/pricing.test.ts    # un fichier
+bun run test:coverage  # + couverture (rapport HTML dans coverage/)
 ```
 
-Les tests écrivent et suppriment des données. Deux protections :
+Les tests écrivent et suppriment des données. Trois protections :
 
-1. ils lisent `DIRECT_URL` ?? `DATABASE_URL`, et **refusent de démarrer** si
-   l'URL pointe vers Neon — sauf avec `TEST_ON_NEON_BRANCH=1`, réservé à une
-   branche Neon **jetable**, créée pour l'occasion (sans Docker, c'est la
-   seule façon de lancer la suite) ;
-2. `fileParallelism` est désactivé — les tests de concurrence partagent une
+1. ils lisent `DIRECT_URL` ?? `DATABASE_URL` (le shell, sinon `.env.local`),
+   et **refusent de démarrer** si l'URL pointe vers Neon — sauf avec
+   `TEST_ON_NEON_BRANCH=1`, réservé à une branche Neon de **dev** ;
+2. **une base par exécution** (HEP-83) : sur Neon, chaque `bun run test` crée
+   sa propre base sur le même serveur (`hep_run_<horodatage>_<aléa>`), y
+   applique les migrations et le seed (~15 s), puis la détruit. Plusieurs
+   sessions peuvent lancer la suite en même temps sans se supprimer leurs
+   données. `TEST_DB_PER_RUN=0` revient à la base partagée, `=1` force la base
+   d'exécution ailleurs (Docker). Une base orpheline (exécution interrompue)
+   est supprimée par la suivante au bout de 3 heures ;
+3. `fileParallelism` est désactivé — les tests de concurrence partagent une
    base, les paralléliser ferait échouer les assertions sur le stock pour de
    mauvaises raisons.
 
-Si la suite se plaint d'une table manquante, c'est que la base jetable n'a pas
-les dernières migrations : `bun run db:migrate`.
+```bash
+TEST_ON_NEON_BRANCH=1 bun run test    # sans Docker : base d'exécution sur la branche de dev
+```
+
+Les jeux de données vivent dans `tests/helpers/` : `createTestProduct`
+(`db.ts`), et `createTestBundle`, `createTestCustomer`, `createTestOrder`,
+`createTestDiscount` (`fixtures.ts`), chacun avec son nettoyage.
+
+La couverture globale n'est pas une cible : le seul seuil porte sur le moteur
+de prix (`vitest.config.mts`), là où un bug coûte de l'argent.
 
 Les tests du moteur de prix (`tests/pricing.test.ts`) et du JSON-LD
 (`tests/jsonld.test.ts`) n'ont pas besoin de base du tout — les fonctions sont
 pures.
+
+### Parcours end-to-end (Playwright, HEP-85)
+
+```bash
+bunx playwright install chromium                 # une fois
+TEST_ON_NEON_BRANCH=1 bun run test:e2e           # Chromium
+E2E_BROWSERS=all TEST_ON_NEON_BRANCH=1 bun run test:e2e   # + Firefox, WebKit, mobiles
+bun run test:e2e -- e2e/comptes.spec.ts          # arguments passés à Playwright
+```
+
+`bun run test:e2e` crée une base d'exécution, y ajoute un produit en stock
+(`e2e-serum`) et les comptes de recette (`TEST_*_PASSWORD` de `.env.local`),
+lance `next dev` sur le port 3105 (`E2E_PORT`) **sur cette base**, puis la
+détruit. La base de dev n'est jamais touchée.
+
+Stripe est simulé (`E2E_FAKE_STRIPE=1`, `src/server/stripe-fake.ts`) : le
+parcours va jusqu'à la redirection vers `checkout.stripe.com`, interceptée par
+le test, et vérifie en base la commande `PENDING` et ses montants. Le drapeau
+est refusé en production et avec une clé live. L'admin de recette est dispensé
+de TOTP pour la durée des parcours (`ADMIN_2FA_EXEMPT_EMAILS`).
+
+En CI (`.github/workflows/e2e.yml`) : sur `main`, à la demande, et sur les PR
+qui touchent aux parcours — pas sur chaque PR. Captures, vidéos et traces
+sont jointes au run en cas d'échec.
 
 ## Avant de pousser
 

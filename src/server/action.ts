@@ -72,10 +72,18 @@ async function checkRateLimit(
 }
 
 /**
- * Vercel BotID. Hors Vercel (local, CI), `checkBotId` répond toujours
- * « humain » : la vérification ne gêne pas le développement.
+ * Vercel BotID. Hors Vercel (local, CI), la réponse est toujours « humain » :
+ * la vérification ne gêne pas le développement.
+ *
+ * Le test sur `VERCEL` est explicite : `checkBotId` ne répond « humain » de
+ * lui-même qu'en développement. Sur un build de production lancé hors Vercel
+ * (`next start` des parcours end-to-end en CI, HEP-85), il **lève** faute
+ * d'en-tête OIDC Vercel, et chaque formulaire protégé tombait en erreur 500.
+ * Sur Vercel — preview comme production — `VERCEL=1` est toujours posé : la
+ * protection y est inchangée.
  */
 async function isBot(): Promise<boolean> {
+  if (process.env.VERCEL !== "1") return false;
   const { checkBotId } = await import("botid/server");
   const verdict = await checkBotId();
   return verdict.isBot;

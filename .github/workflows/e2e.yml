@@ -1,0 +1,105 @@
+# Parcours end-to-end Playwright (HEP-85).
+#
+# Trop lents pour chaque PR : ils tournent sur `main`, à la demande avant une
+# mise en production (« Run workflow »), et sur les seules PR qui touchent
+# aux parcours eux-mêmes — pour qu'une suite cassée ne soit pas fusionnée.
+#
+# Comme `ci.yml`, tout tourne contre un Postgres jetable : aucun secret réel.
+# Les mots de passe des comptes de recette et le secret de session sont tirés
+# au hasard à chaque exécution, Stripe est simulé (`E2E_FAKE_STRIPE=1`).
+name: E2E
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths:
+      - "e2e/**"
+      - "playwright.config.ts"
+      - "src/server/stripe-fake.ts"
+      - ".github/workflows/e2e.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  e2e:
+    name: Parcours Playwright (Chromium)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: hep
+          POSTGRES_PASSWORD: hep
+          POSTGRES_DB: hephaistos
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U hep -d hephaistos"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      DATABASE_URL: postgresql://hep:hep@localhost:5432/hephaistos
+      DIRECT_URL: postgresql://hep:hep@localhost:5432/hephaistos
+      # Même origine que le serveur lancé par Playwright (`E2E_PORT`).
+      NEXT_PUBLIC_SITE_URL: http://localhost:3105
+      BETTER_AUTH_URL: http://localhost:3105
+      E2E_FAKE_STRIPE: "1"
+      TEST_CUSTOMER_EMAIL: client@hephaistos.test
+      TEST_ADMIN_EMAIL: admin@hephaistos.test
+      ADMIN_2FA_EXEMPT_EMAILS: admin@hephaistos.test
+      NEXT_TELEMETRY_DISABLED: "1"
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4"
+
+      - name: Installation (lockfile figé)
+        run: bun install --frozen-lockfile
+
+      - name: Secrets éphémères
+        # Propres à l'exécution, jamais affichés, perdus avec la machine.
+        run: |
+          for key in BETTER_AUTH_SECRET IP_HASH_SALT TEST_CUSTOMER_PASSWORD TEST_ADMIN_PASSWORD; do
+            value="$(openssl rand -hex 24)"
+            echo "::add-mask::$value"
+            echo "$key=$value" >> "$GITHUB_ENV"
+          done
+
+      - name: Base (migrations, seed, données des parcours)
+        # Avant le build : le catalogue est mis en cache à la compilation.
+        run: |
+          bun run db:generate
+          bun run db:deploy
+          bun run db:seed
+          node node_modules/tsx/dist/cli.mjs e2e/seed.ts
+
+      - name: Build
+        run: bun run build
+
+      - name: Navigateur
+        run: bunx playwright install --with-deps chromium
+
+      - name: Parcours
+        run: bunx playwright test
+
+      - name: Rapport en cas d'échec
+        # Captures, vidéos et traces ne sont conservées qu'en cas d'échec.
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 14
