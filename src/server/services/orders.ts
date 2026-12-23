@@ -7,6 +7,7 @@ import { computeTotals, type Totals } from "./pricing";
 import { claimDiscountForOrder } from "./discounts";
 import { shippingForOrder } from "./shipping";
 import { currentVatRate } from "./company";
+import { currentCgvVersion } from "./content";
 import { sellingPrices } from "./promotions";
 import type { ConsentSnapshot } from "./consent";
 import type { Address } from "@/lib/validation/address";
@@ -230,6 +231,10 @@ export async function createOrder(
       consentMarketing: input.consent?.marketing ?? false,
       consentAt: input.consent?.at ?? null,
       consentRecordId: input.consent?.recordId ?? null,
+
+      // Les CGV opposables sont celles du jour de la commande (HEP-81) : leur
+      // version est figée ici, comme le prix et le taux de TVA.
+      cgvVersion: await currentCgvVersion(tx),
 
       // Copiées, pas référencées : voir `src/lib/validation/address.ts`.
       shippingAddress: input.shippingAddress,

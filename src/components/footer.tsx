@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { routes } from "@/lib/routes";
+import { LEGAL_PAGES } from "@/lib/legal-pages";
 import { ManageCookiesButton } from "@/components/cookie-banner";
 
 const linkCls =
@@ -66,18 +67,12 @@ export function Footer({ companySlot }: { companySlot: React.ReactNode }) {
           <div>
             <div className={colTitle}>Légal</div>
             <div className="flex flex-col items-start gap-3">
-              <Link href={`${routes.legal}?tab=mentions`} className={linkCls}>
-                Mentions légales
-              </Link>
-              <Link href={`${routes.legal}?tab=cgv`} className={linkCls}>
-                CGV
-              </Link>
-              <Link href={`${routes.legal}?tab=confid`} className={linkCls}>
-                Confidentialité
-              </Link>
-              <Link href={`${routes.legal}?tab=retour`} className={linkCls}>
-                Retours
-              </Link>
+              {/* Toutes les pages légales (HEP-81), une URL chacune. */}
+              {LEGAL_PAGES.map((page) => (
+                <Link key={page.slug} href={routes.legalPage(page.slug)} className={linkCls}>
+                  {page.nav}
+                </Link>
+              ))}
               {/* Permanent (HEP-93) : retirer son consentement doit être
                   aussi facile que l'avoir donné. */}
               <ManageCookiesButton className={linkCls} />

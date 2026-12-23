@@ -1,6 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { companyFields } from "@/lib/content-blocks";
+import { DEFAULT_BLOCKS } from "@/lib/legal-defaults";
+import { parseMarkdown, plainText } from "@/lib/markdown";
 import {
-  cgvSummary,
   footerLine,
   formatAddress,
   formatCapital,
@@ -140,11 +142,12 @@ describe("mentions légales", () => {
 
   it("plus aucune mention de Shopify ; les CGV citent la société et les pays livrés", () => {
     const info = { ...DEFAULT_COMPANY, ...companySettingsSchema.parse({ ...form, shipsTo: ["FR", "BE"] }) };
-    const cgv = cgvSummary(info);
+    // Les CGV sont un texte éditable depuis HEP-81 ; leurs champs viennent toujours des réglages.
+    const cgv = plainText(parseMarkdown(DEFAULT_BLOCKS["legal.cgv"].bodyMd, companyFields(info)));
     expect(cgv).not.toMatch(/shopify/i);
     expect(cgv).toContain("12 rue de la Forge, 75011 Paris, France");
-    expect(cgv).toContain("Livraison en France et Belgique");
-    expect(cgv).toContain("TVA 20 % incluse");
+    expect(cgv).toContain("livrées en France et Belgique");
+    expect(cgv).toContain("TVA de 20 % incluse");
     for (const r of legalMentions(info)) expect(r.value).not.toMatch(/shopify/i);
   });
 

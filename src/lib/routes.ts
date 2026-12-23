@@ -12,6 +12,8 @@ export const routes = {
   /** PDF d'une facture (HEP-61). `token` : jeton public de la commande, pour l'achat sans compte. */
   invoice: (number: string, token?: string) =>
     `/api/factures/${encodeURIComponent(number)}${token ? `?token=${encodeURIComponent(token)}` : ""}`,
+  /** Une page par texte légal (HEP-81) : `mentions-legales`, `cgv`… voir `LEGAL_PAGES`. */
+  legalPage: (slug: string) => `/legal/${slug}`,
 } as const;
 
 /**
@@ -52,6 +54,11 @@ export const adminRoutes = {
   order: (number: string) => `/admin/commandes/fiche?numero=${encodeURIComponent(number)}`,
   packingSlip: (number: string) =>
     `/admin/commandes/preparation?numero=${encodeURIComponent(number)}`,
+  /** Textes éditables (HEP-81) : la liste, l'éditeur d'un texte, une version archivée. */
+  content: "/admin/contenus",
+  contentEdit: (key: string) => `/admin/contenus?cle=${encodeURIComponent(key)}`,
+  contentVersion: (key: string, version: number) =>
+    `/admin/contenus/version?cle=${encodeURIComponent(key)}&v=${version}`,
 } as const;
 
 export const mainNav = [
