@@ -1,5 +1,6 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
+import { fakeStripeEnabled } from "./stripe-fake";
 import { pickupPointSchema, WEEKDAYS, type PickupPoint, type PickupPointResult } from "@/lib/pickup-point";
 
 /**
@@ -417,6 +418,8 @@ export function shippingGateway(): ShippingGateway {
 
 export function pickupPointGateway(): PickupPointGateway {
   if (isSendcloudConfigured()) return sendcloudPickupPoints;
-  if (process.env.NODE_ENV !== "production") return simulatedPickupPoints;
+  // Les parcours end-to-end tournent sur un build de production : même garde
+  // que le Stripe simulé, interdit sur la vraie production.
+  if (process.env.NODE_ENV !== "production" || fakeStripeEnabled()) return simulatedPickupPoints;
   return { search: unconfigured, find: unconfigured, isAvailable: unconfigured };
 }

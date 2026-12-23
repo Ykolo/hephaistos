@@ -145,7 +145,7 @@ export async function exportSubjectData(tx: Tx, subject: DataSubject, now: Date 
         consentAnalytics: true,
         consentAt: true,
         items: { select: { nameSnapshot: true, skuSnapshot: true, priceCentsSnapshot: true, qty: true } },
-        shipments: { select: { carrier: true, trackingNumber: true, shippedAt: true, deliveredAt: true } },
+        shipments: { select: { carrier: true, trackingNumber: true, pickupPointData: true, shippedAt: true, deliveredAt: true } },
         invoice: { select: { number: true, issuedAt: true, totalCents: true, vatCents: true } },
         returns: { select: { reason: true, status: true, refundCents: true, createdAt: true } },
         refunds: { select: { amountCents: true, reason: true, status: true, createdAt: true, settledAt: true } },

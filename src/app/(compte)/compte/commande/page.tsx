@@ -4,7 +4,9 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { AccountNav, AccountShell, asideLinkCls } from "@/components/account/shell";
 import { OrderTracking } from "@/components/order-tracking";
+import { PickupPointNote } from "@/components/pickup-point-note";
 import { formatPrice } from "@/lib/format";
+import { orderPickupPoint } from "@/lib/pickup-point";
 import { addressLines } from "@/lib/order-tracking";
 import { accountRoutes } from "@/lib/routes";
 import { requireUserPage } from "@/server/auth-guards";
@@ -56,7 +58,8 @@ async function OrderContent({ searchParams }: { searchParams: SearchParams }) {
     >
       <OrderTracking
         status={order.status}
-        shipments={order.shipments}
+        // Brouillons, refus et étiquettes annulées ne regardent pas le client (HEP-69).
+        shipments={order.shipments.filter((s) => s.state === "ANNOUNCED")}
         preorderShipsAt={order.isPreorder ? order.preorderShipsAt : null}
         className="mb-12"
       />
@@ -121,6 +124,8 @@ async function OrderContent({ searchParams }: { searchParams: SearchParams }) {
           </div>
         )}
       </div>
+
+      <PickupPointNote point={orderPickupPoint(order.shipments)} className="mb-10" />
 
       {order.invoice && (
         <p className="m-0 mb-6 text-[14px]">

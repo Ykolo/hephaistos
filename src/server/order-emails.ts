@@ -1,4 +1,5 @@
 import { after } from "next/server";
+import { orderPickupPoint, pickupLabel } from "@/lib/pickup-point";
 import { db } from "./db";
 import { sendTransactional, type SendStatus } from "./emails/send";
 import {
@@ -31,6 +32,7 @@ const ORDER_SELECT = {
   shippingCents: true,
   discountCents: true,
   items: { orderBy: { id: "asc" }, select: { nameSnapshot: true, priceCentsSnapshot: true, qty: true } },
+  shipments: { orderBy: { createdAt: "asc" }, select: { pickupPointData: true } },
 } as const;
 
 /** Ce que les mails affichent d'une commande : ni note interne, ni identifiant Stripe. */
@@ -42,6 +44,7 @@ export function toOrderEmailData(order: {
   shippingCents: number;
   discountCents: number;
   items: { nameSnapshot: string; priceCentsSnapshot: number; qty: number }[];
+  shipments?: { pickupPointData: unknown }[];
 }): OrderEmailData {
   return {
     number: order.number,
@@ -51,15 +54,16 @@ export function toOrderEmailData(order: {
     shippingCents: order.shippingCents,
     totalCents: order.totalCents,
     preorderShipsAt: order.preorderShipsAt,
+    pickupPoint: pickupLabel(orderPickupPoint(order.shipments ?? [])),
   };
 }
 
 async function latestShipment(orderId: string): Promise<ShipmentEmailData | null> {
-  // Le lot 7 (expédition) crée les `Shipment` ; d'ici là, il n'y en a pas, et
-  // le mail renvoie vers la page de suivi de la commande.
+  // Seulement un colis étiqueté (HEP-69) : sans lui, le mail renvoie vers la
+  // page de suivi de la commande.
   return db.shipment.findFirst({
-    where: { orderId },
-    orderBy: { shippedAt: { sort: "desc", nulls: "last" } },
+    where: { orderId, state: "ANNOUNCED" },
+    orderBy: { createdAt: "desc" },
     select: { carrier: true, trackingNumber: true, trackingUrl: true },
   });
 }

@@ -78,6 +78,45 @@ test("checkout invité jusqu'à la page de paiement Stripe", async ({ page }) =>
   expect(order.stripeSessionId).toMatch(/^cs_test_e2e_/);
 });
 
+test("checkout en point relais : choix du relais, enregistré avant le paiement", async ({ page }) => {
+  const email = `invite-${randomUUID().slice(0, 8)}${E2E_GUEST_DOMAIN}`;
+
+  await page.goto(`/produit/${E2E_PRODUCT.slug}`);
+  await page.getByRole("button", { name: "Ajouter au panier" }).click();
+  await expect(page.getByRole("dialog", { name: "Panier" })).toBeVisible();
+  // Fond de carte IGN : jamais d'appel vers Internet depuis les tests.
+  await page.route("https://data.geopf.fr/**", (route) => route.abort());
+  await page.goto("/panier");
+
+  const pickup = page.getByRole("radio", { name: /Point relais/ });
+  await pickup.click();
+  await expect(pickup).toBeChecked();
+
+  await page.getByLabel("Email", { exact: true }).fill(email);
+  await page.getByLabel("Prénom").fill("Paul");
+  await page.getByLabel("Nom", { exact: true }).fill("Testeur");
+  await page.getByLabel("Adresse", { exact: true }).fill("12 rue de la Forge");
+  await page.getByLabel("Code postal", { exact: true }).fill("75011");
+  await page.getByLabel("Ville").fill("Paris");
+  await page.getByLabel("Téléphone").fill("0612345678");
+
+  // Sans relais, le paiement ne part pas.
+  await expect(page.getByRole("button", { name: "Choisir Épicerie simulée" })).toBeVisible();
+  await page.getByRole("button", { name: /^Payer/ }).click();
+  await expect(page.getByText("Choisissez un point relais pour continuer.")).toBeVisible();
+
+  await page.getByRole("button", { name: "Choisir Épicerie simulée" }).click();
+  await page.getByRole("button", { name: /^Payer/ }).click();
+  await page.waitForURL(STRIPE_PAGE);
+
+  const [shipment] = await sql<{ status: string; state: string; pickupPointId: string; name: string }>(
+    `SELECT o.status, s.state, s."pickupPointId", s."pickupPointData"->>'name' AS name
+       FROM "Shipment" s JOIN "Order" o ON o.id = s."orderId" WHERE o.email = $1`,
+    [email],
+  );
+  expect(shipment).toEqual({ status: "PENDING", state: "DRAFT", pickupPointId: "9002", name: "Épicerie simulée" });
+});
+
 test("le paiement est refusé tant qu'aucun mode de livraison n'est choisi", async ({ page }) => {
   await page.goto(`/produit/${E2E_PRODUCT.slug}`);
   await page.getByRole("button", { name: "Ajouter au panier" }).click();

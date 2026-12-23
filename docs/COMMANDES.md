@@ -435,9 +435,12 @@ après une étiquette annulée, la suivante garde le même relais.
   `updatePendingDelivery` y remet l'adresse et le relais du dernier envoi, tant
   qu'elle est `PENDING`. L'**email**, lui, reste celui du premier envoi : il
   porte les limites des codes promo et il est déjà figé dans la session Stripe.
+- **Rappel** : le relais figure dans les mails de commande, sur la page de
+  suivi et dans l'espace client. Le client n'y voit que les colis étiquetés
+  (`ANNOUNCED`) : ni brouillon, ni refus, ni étiquette annulée.
 - **Carte** : tuiles publiques de l'IGN (`data.geopf.fr`), chargées par le
-  navigateur du client, sans script ni clé. À citer dans la politique de
-  confidentialité : son adresse IP est transmise à l'IGN.
+  navigateur du client, sans script ni clé. Son adresse IP est donc transmise à
+  l'IGN, ce que dit le texte initial de la politique de confidentialité.
 
 ### Brancher le compte Sendcloud
 
@@ -476,11 +479,8 @@ négatif, la commande est marquée et l'alerte part — le client est déjà
 débité. `checkout.session.expired` annule la commande et libère sa clé
 d'idempotence. Mails et alertes partent **après** la réponse à Stripe.
 
-Restent le compte Stripe (HEP-57), les remboursements et contestations
-(HEP-60 — une contestation déclenche déjà une alerte ; l'avoir viendra avec
-eux) et les gabarits de mail (HEP-66).
-
-L'envoi réel des mails vient avec HEP-66 ; aujourd'hui le moteur nomme les
-gabarits sans les envoyer. Le moteur de codes promo est HEP-75 : `computeTotals`
+Restent le compte Stripe (HEP-57), le domaine d'envoi des mails (HEP-65 : sans
+`RESEND_API_KEY`, ils sont sautés et journalisés), le passage en `SHIPPED` /
+`DELIVERED` depuis le suivi (HEP-72) et les retours (HEP-73). Le moteur de codes promo est HEP-75 : `computeTotals`
 et `createOrder` reçoivent une remise **déjà validée**, ils ne vérifient ni les
 dates ni les quotas.

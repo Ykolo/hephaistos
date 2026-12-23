@@ -25,6 +25,8 @@ export type OrderEmailData = {
   shippingCents: number;
   totalCents: number;
   preorderShipsAt: Date | null;
+  /** Relais choisi (HEP-71), nom et adresse. Absent : livraison à domicile. */
+  pickupPoint?: string | null;
 };
 
 export type ShipmentEmailData = {
@@ -70,6 +72,7 @@ function summary(order: OrderEmailData): Block[] {
   return [
     { kind: "heading", text: `Commande ${order.number}` },
     { kind: "lines", rows: [...rows, { label: "Total TTC", value: formatPrice(order.totalCents), strong: true }] },
+    ...(order.pickupPoint ? [{ kind: "paragraph" as const, text: `Votre point relais : ${order.pickupPoint}` }] : []),
   ];
 }
 

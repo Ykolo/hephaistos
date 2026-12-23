@@ -36,7 +36,12 @@ export function pickupAddress(point: PickupPoint): string {
   return `${point.street}, ${point.postalCode} ${point.city}`;
 }
 
-/** Une ligne, pour l'administration. */
+/** Le relais d'une commande : celui de son colis le plus récent qui en porte un. */
+export function orderPickupPoint(shipments: readonly { pickupPointData?: unknown }[]): PickupPoint | null {
+  return shipments.map((s) => readPickupPoint(s.pickupPointData)).findLast((p) => p !== null) ?? null;
+}
+
+/** Une ligne, pour l'administration et les mails. */
 export function pickupLabel(value: unknown): string | null {
   const point = readPickupPoint(value);
   return point && `${point.name}, ${pickupAddress(point)}`;

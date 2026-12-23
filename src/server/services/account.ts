@@ -86,7 +86,10 @@ export async function getAccountOrder(tx: Tx, userId: string, number: string) {
         select: { nameSnapshot: true, skuSnapshot: true, priceCentsSnapshot: true, qty: true },
       },
       shipments: {
+        orderBy: { createdAt: "asc" },
         select: {
+          state: true,
+          pickupPointData: true,
           carrier: true,
           method: true,
           trackingNumber: true,

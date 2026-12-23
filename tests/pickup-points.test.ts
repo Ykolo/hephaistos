@@ -7,6 +7,10 @@ import { parseServicePoint, pickupPointGateway, SendcloudError, type PickupPoint
 import { addItem } from "@/server/services/cart";
 import { startCheckout, type CheckoutGateway, type StartCheckoutInput } from "@/server/services/checkout";
 import { findOrderByPublicToken } from "@/server/services/orders";
+import { toOrderEmailData } from "@/server/order-emails";
+import { renderEmail } from "@/server/emails/templates";
+import { readCompanySettings } from "@/server/services/company";
+import { findShipmentsByPublicToken } from "@/server/services/order-tracking";
 import { resolvePickupPoint, searchPickupPoints } from "@/server/services/pickup-points";
 import { chooseTestShipping, cleanupTestProducts, createTestProduct, testDb, withTestShippingGrid } from "./helpers/db";
 
@@ -195,6 +199,21 @@ describe("du panier à la commande", () => {
     expect(order.shipments).toHaveLength(1);
     expect(order.shipments[0]).toMatchObject({ state: "DRAFT", carrier: "mondial_relay", pickupPointId: "1", pickupPointData: point("1") });
     expect((await findOrderByPublicToken(testDb, order.publicToken))!.shipments[0].pickupPointData).toEqual(point("1"));
+  });
+
+  it("rappelé dans le mail ; le brouillon n'est pas un colis pour le client", async () => {
+    await startCheckout(testDb, stripe(), input(await cart("PICKUP_POINT"), { pickupPoint: point("1") }));
+    const order = await testDb.order.findFirstOrThrow({
+      where: { email: "relais@example.com" },
+      include: { shipments: true, items: true },
+    });
+    const mail = renderEmail("commande-confirmee", { order: toOrderEmailData(order) }, await readCompanySettings(testDb));
+    expect(mail.text).toContain("Votre point relais : Relais 1, 12 rue de la Forge, 75011 Paris");
+    expect(mail.html).toContain("Relais 1");
+
+    expect(await findShipmentsByPublicToken(testDb, order.publicToken)).toEqual([]);
+    await testDb.shipment.updateMany({ where: { orderId: order.id }, data: { state: "ANNOUNCED", trackingNumber: "T1" } });
+    expect(await findShipmentsByPublicToken(testDb, order.publicToken)).toHaveLength(1);
   });
 
   it("à domicile, un relais envoyé quand même est ignoré", async () => {

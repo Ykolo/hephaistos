@@ -16,12 +16,14 @@ Avant de traiter une demande reçue par mail, **vérifier l'identité** : la ré
 
 Les factures doivent être conservées **10 ans** (code de commerce, art. L123-22). L'effacement ne peut donc pas détruire les commandes. Les deux obligations coexistent :
 
-- **effacé** : compte, sessions, identifiants, adresses enregistrées, paniers, avis, inscription newsletter, messages du formulaire de contact ;
+- **effacé** : compte, sessions, identifiants, adresses enregistrées, paniers, avis, inscription newsletter, messages du formulaire de contact, fiche client de l'administration (nom, note) ;
 - **anonymisé** : chaque commande de la personne (celles du compte et celles passées sans compte avec son adresse).
   - L'email devient `supprime+{id}@anonyme.invalid`.
   - Nom et adresse sont écrasés ; seul le pays reste, pour la TVA.
   - Les traceurs sont vidés : IP hachée, navigateur, `fbp`, `fbc`, client GA.
   - La note interne est vidée.
+  - Colis : étiquette, numéro de suivi et point relais sont vidés.
+  - Contestation : les preuves envoyées à Stripe sont vidées de notre base (Stripe garde sa copie).
   - Les lignes, montants, TVA et numéros de commande et de facture restent.
 - **propagé** après la transaction :
   - Brevo : le contact est supprimé (si `BREVO_API_KEY`).
@@ -33,7 +35,8 @@ L'effacement est **refusé** tant qu'une commande est en cours :
 
 - payée, en préparation ou expédiée ;
 - non payée depuis moins de 24 h, car la session Stripe vit encore ;
-- avec un retour ouvert.
+- avec un retour ouvert ;
+- avec un remboursement en attente ou une contestation non tranchée.
 
 Anonymiser une commande à expédier effacerait l'adresse du colis. Le refus est inscrit au registre avec son motif.
 
@@ -59,7 +62,7 @@ Chaque demande écrit aussi une ligne `AuditLog` (`entity = DataRequest`).
 
 ## Durées de conservation
 
-Source unique : `src/lib/retention.ts`. La politique de confidentialité (`src/lib/content.ts`, onglet *Confidentialité*) dit la même chose.
+Source unique : `src/lib/retention.ts`. La politique de confidentialité (texte initial dans `src/lib/legal-defaults.ts`, modifiable dans `/admin/contenus`) dit la même chose.
 
 | Donnée | Durée | Appliquée par |
 | --- | --- | --- |
