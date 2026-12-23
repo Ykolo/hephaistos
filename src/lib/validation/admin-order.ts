@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { MAX_PARCEL_GRAMS } from "@/lib/shipping";
 
 /**
  * Administration des commandes (HEP-56).
@@ -168,4 +169,18 @@ export const disputeEvidenceSchema = z.object({
     refund_policy_disclosure: evidenceText(2000),
     uncategorized_text: evidenceText(10000),
   }),
+});
+
+/** Colis (HEP-69). Le poids pesé prime sur le poids calculé. */
+export const createShipmentSchema = z.object({
+  orderId,
+  weightGrams: z.coerce
+    .number({ error: "Indiquez le poids en grammes." })
+    .int({ error: "Indiquez le poids en grammes, sans décimale." })
+    .min(1, { error: "Indiquez le poids en grammes." })
+    .max(MAX_PARCEL_GRAMS, { error: "Un colis ne peut pas dépasser 30 kg." }),
+});
+
+export const shipmentIdSchema = z.object({
+  shipmentId: z.uuid({ error: "Colis invalide." }),
 });

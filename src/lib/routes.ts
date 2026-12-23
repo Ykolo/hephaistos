@@ -69,6 +69,8 @@ export const adminRoutes = {
   rgpdExport: "/api/admin/rgpd/export",
   orders: "/admin/commandes",
   order: (number: string) => `/admin/commandes/fiche?numero=${encodeURIComponent(number)}`,
+  /** PDF, relayé par le serveur : Sendcloud exige nos clés pour le servir. */
+  shippingLabel: (shipmentId: string) => `/api/etiquettes/${encodeURIComponent(shipmentId)}`,
   packingSlip: (number: string) =>
     `/admin/commandes/preparation?numero=${encodeURIComponent(number)}`,
   /** Textes éditables (HEP-81) : la liste, l'éditeur d'un texte, une version archivée. */

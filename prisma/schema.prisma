@@ -486,6 +486,11 @@ model StripeEvent {
 
 // --- Livraison -------------------------------------------------------------
 
+/// Un colis (HEP-69). Un-à-plusieurs depuis `Order` : une étiquette refaite
+/// ou un renvoi après perte crée une seconde ligne, jamais une réécriture.
+///
+/// `state` est notre côté (l'étiquette existe-t-elle ?), `status` est celui du
+/// transporteur, tel que Sendcloud le libelle.
 model Shipment {
   id      String @id @default(uuid())
   order   Order  @relation(fields: [orderId], references: [id], onDelete: Cascade)
@@ -496,17 +501,35 @@ model Shipment {
   pickupPointId   String?
   pickupPointData Json?
 
-  sendcloudParcelId String?
-  trackingNumber    String?
-  trackingUrl       String?
-  labelUrl          String?
-  status            String?
+  // Le défaut vaut pour un colis saisi hors de Sendcloud, déjà étiqueté.
+  state       ShipmentState @default(ANNOUNCED)
+  weightGrams Int?
+
+  /// Envoyée à Sendcloud en `external_reference_id` : rejouer la même
+  /// référence rend l'étiquette existante au lieu d'en payer une seconde.
+  sendcloudReference  String? @unique
+  sendcloudShipmentId String? @unique
+  sendcloudParcelId   String? @unique
+  attempts            Int     @default(0)
+  lastError           String?
+
+  trackingNumber String?
+  trackingUrl    String?
+  labelUrl       String?
+  status         String?
+  /// Date du statut chez le transporteur : les webhooks arrivent dans le
+  /// désordre, un statut plus ancien ne doit pas écraser le dernier.
+  statusAt       DateTime?
 
   shippedAt   DateTime?
   deliveredAt DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @default(now()) @updatedAt
 
   @@index([orderId])
   @@index([trackingNumber])
+  // Colis à redemander à Sendcloud (cron).
+  @@index([state, updatedAt])
 }
 
 model ShippingRate {
@@ -951,6 +974,19 @@ enum RefundStatus {
 enum ShippingMethod {
   HOME
   PICKUP_POINT
+}
+
+enum ShipmentState {
+  /// Point relais choisi, aucune étiquette demandée (HEP-71).
+  DRAFT
+  /// Étiquette demandée, réponse de Sendcloud attendue ou à redemander.
+  PENDING
+  ANNOUNCED
+  /// Refus, ou trop d'échecs : une personne doit relancer ou abandonner.
+  FAILED
+  /// Annulation acceptée par Sendcloud, pas encore par le transporteur.
+  CANCELING
+  CANCELED
 }
 
 enum ReturnStatus {

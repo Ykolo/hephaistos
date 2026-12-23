@@ -393,6 +393,48 @@ intracommunautaire, RCS, client, date, numéro, lignes, TVA ventilée par taux,
 totaux HT et TTC. Une mention absente des réglages s'imprime « à compléter »,
 jamais inventée — à faire relire par le comptable avant la mise en ligne.
 
+## Les colis (HEP-69)
+
+`src/server/services/shipments.ts` (métier), `src/server/sendcloud.ts`
+(API v3), `src/server/services/shipment-webhook.ts` (suivi).
+
+**L'état de la commande ne dépend jamais de Sendcloud.** Une panne laisse un
+colis en attente ; la commande, elle, continue.
+
+| `ShipmentState` | Sens |
+| --- | --- |
+| `DRAFT` | Réservé aux étiquettes groupées (HEP-72) |
+| `PENDING` | Demande enregistrée, réponse de Sendcloud inconnue |
+| `ANNOUNCED` | Étiquette créée, numéro de suivi reçu |
+| `FAILED` | Refus, ou cinq essais sans réponse : quelqu'un doit agir |
+| `CANCELING` / `CANCELED` | Annulation demandée / confirmée |
+
+1. Le colis est écrit `PENDING` **avant** l'appel, avec sa référence. L'appel
+   se fait hors transaction : aucun verrou n'attend un service externe.
+2. Sans réponse, la relance renvoie la **même** référence : si l'étiquette
+   existait déjà, Sendcloud la rend au lieu d'en facturer une seconde. Une
+   référence neuve n'est prise qu'après un refus du transporteur.
+3. `/api/cron/shipments` relance une fois par jour (limite du plan Vercel
+   Hobby) ; le bouton « Relancer » n'attend pas.
+
+Le webhook met à jour le colis, pas la commande : le passage en `SHIPPED` /
+`DELIVERED` et les mails sont HEP-72. **Annuler une commande n'annule pas son
+étiquette** : le faire sur la fiche.
+
+### Brancher le compte Sendcloud
+
+1. Créer une intégration « Sendcloud API » : clés dans `SENDCLOUD_PUBLIC_KEY`
+   et `SENDCLOUD_SECRET_KEY`.
+2. Y déclarer le webhook `https://<domaine>/api/sendcloud/webhook` et sa clé
+   de signature, à recopier dans `SENDCLOUD_WEBHOOK_KEY`.
+3. Relever les codes d'option du contrat (`SENDCLOUD_OPTION_COLISSIMO`,
+   `SENDCLOUD_OPTION_MONDIAL_RELAY`). Sans eux, la production refuse.
+4. Remplacer le carton provisoire (`PARCEL_SIZE_CM`, `src/lib/shipping.ts`).
+5. Passer un vrai colis de bout en bout, et vérifier au passage l'identifiant
+   de statut 93 (« retiré par le client »), non confirmé par la documentation.
+
+---
+
 ## Ce qui n'est pas encore là
 
 Le tunnel (HEP-58) est branché : `POST /api/checkout` → `startCheckout`

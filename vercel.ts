@@ -70,6 +70,9 @@ export const config: VercelConfig = {
     // Durées de conservation RGPD (HEP-68) : paniers abandonnés, journal
     // d'activité, registre échu. Quotidien, pour la même raison.
     { path: "/api/cron/retention", schedule: "0 5 * * *" },
+    // Étiquettes restées sans réponse de Sendcloud (HEP-69). Filet quotidien :
+    // la fiche commande permet de relancer tout de suite.
+    { path: "/api/cron/shipments", schedule: "30 5 * * *" },
   ],
 
   headers: [

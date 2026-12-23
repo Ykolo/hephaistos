@@ -305,6 +305,19 @@ export async function eraseSubject(tx: Tx, subject: DataSubject, now: Date = new
       },
     });
     await tx.discountRedemption.updateMany({ where: { orderId: order.id }, data: { email } });
+    // L'étiquette et le suivi portent le nom et l'adresse chez le transporteur ;
+    // le relais (HEP-71) dit où la personne habite.
+    await tx.shipment.updateMany({
+      where: { orderId: order.id },
+      data: {
+        pickupPointId: null,
+        pickupPointData: Prisma.DbNull,
+        labelUrl: null,
+        trackingNumber: null,
+        trackingUrl: null,
+        sendcloudParcelId: null,
+      },
+    });
     // Les preuves envoyées à Stripe reprennent nom, email et adresse.
     await tx.dispute.updateMany({ where: { orderId: order.id }, data: { evidence: Prisma.DbNull } });
   }
