@@ -69,6 +69,9 @@ export const adminRoutes = {
   contentEdit: (key: string) => `/admin/contenus?cle=${encodeURIComponent(key)}`,
   contentVersion: (key: string, version: number) =>
     `/admin/contenus/version?cle=${encodeURIComponent(key)}&v=${version}`,
+  /** Fiches clients (HEP-74). L'identifiant, jamais l'email, dans l'URL. */
+  customers: "/admin/clients",
+  customer: (id: string) => `/admin/clients/fiche?id=${encodeURIComponent(id)}`,
 } as const;
 
 export const mainNav = [

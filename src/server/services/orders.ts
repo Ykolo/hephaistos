@@ -11,7 +11,9 @@ import { currentCgvVersion } from "./content";
 import { sellingPrices } from "./promotions";
 import type { ConsentSnapshot } from "./consent";
 import type { OrderAttribution } from "@/lib/tracking/attribution";
+import { refreshCustomer } from "./customers";
 import type { Address } from "@/lib/validation/address";
+import { STATS_CHANGING_STATUSES } from "@/lib/customers";
 
 /**
  * Commandes — modèle et création (HEP-52), cycle de vie (HEP-53),
@@ -450,7 +452,7 @@ export async function transitionOrder(
 ): Promise<TransitionResult> {
   const order = await tx.order.findUnique({
     where: { id: input.orderId },
-    select: { status: true, isPreorder: true },
+    select: { status: true, isPreorder: true, email: true },
   });
   if (!order) throw new ActionError("NOT_FOUND", "Cette commande est introuvable.");
 
@@ -496,6 +498,12 @@ export async function transitionOrder(
       note: input.note ?? null,
     },
   });
+
+  // Compteurs de la fiche client (HEP-74), dans la même transaction : payée,
+  // annulée ou remboursée, la commande et le client bougent ensemble.
+  if (STATS_CHANGING_STATUSES.includes(input.to)) {
+    await refreshCustomer(tx, order.email);
+  }
 
   const email =
     (order.isPreorder ? PREORDER_EMAIL[input.to] : undefined) ??
