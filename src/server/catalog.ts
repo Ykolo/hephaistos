@@ -9,6 +9,13 @@ import {
   sitemapSource,
   type ProductPathStatus,
 } from "./services/catalog";
+import {
+  listLatestPublishedReviews,
+  listPublishedReviews,
+  siteRatingSummary,
+  type PublicReview,
+  type SiteReview,
+} from "./services/reviews";
 import type { ProductView } from "@/lib/products";
 import { defaultPriceValidUntil, type RatingSummary } from "@/lib/seo/jsonld";
 
@@ -81,6 +88,32 @@ export async function getProductRating(slug: string): Promise<RatingSummary | nu
   cacheTag(catalogTags.reviews, catalogTags.product(slug));
   cacheLife("hours");
   return publishedRatingSummary(db, slug);
+}
+
+/** Avis publiés d'une fiche, chronologiques (HEP-90). */
+export async function getProductReviews(slug: string): Promise<PublicReview[]> {
+  "use cache";
+  cacheTag(catalogTags.reviews, catalogTags.product(slug));
+  cacheLife("hours");
+  return listPublishedReviews(db, slug);
+}
+
+/** Page `/avis` : derniers avis publiés et note de la boutique (HEP-90). */
+export async function getSiteReviews(): Promise<{ reviews: SiteReview[]; rating: RatingSummary | null }> {
+  "use cache";
+  cacheTag(catalogTags.reviews);
+  cacheLife("hours");
+  const [reviews, rating] = await Promise.all([listLatestPublishedReviews(db), siteRatingSummary(db)]);
+  return { reviews, rating };
+}
+
+/**
+ * À appeler après chaque décision de modération (HEP-90) : la fiche, sa note
+ * JSON-LD et la page `/avis` reflètent la décision à la requête suivante.
+ */
+export function invalidateReviews(slug?: string | null): void {
+  updateTag(catalogTags.reviews);
+  if (slug) updateTag(catalogTags.product(slug));
 }
 
 /**
