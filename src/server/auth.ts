@@ -14,9 +14,12 @@ import {
 } from "./cart-session";
 import { db } from "./db";
 import { accountEmail, sendEmail, type EmailMessage } from "./email";
+import { sendTransactional } from "./emails/send";
 import { ipHashFromHeaders } from "./ip";
 import { consumeRateLimit, RATE_LIMITS, type RateLimitRule } from "./ratelimit";
+import { captureError } from "./observability";
 import { attachGuestOrders } from "./services/account";
+import { refreshCustomer } from "./services/customers";
 import { mergeCartsOnSignIn } from "./services/cart-merge";
 import { siteOrigin, vercelOrigins } from "./site-url";
 
@@ -53,7 +56,11 @@ const baseURL = siteOrigin();
  */
 function deliverInBackground(message: EmailMessage): void {
   // L'échec est déjà remonté en alerte par `sendEmail`.
-  const task = () => sendEmail(message).catch(() => undefined);
+  inBackground(() => sendEmail(message));
+}
+
+function inBackground(send: () => Promise<unknown>): void {
+  const task = () => send().then(() => undefined, () => undefined);
   try {
     after(task);
   } catch {
@@ -83,6 +90,10 @@ const QUOTAS: Record<string, AuthQuota[]> = {
     { name: "auth-email-ip", rule: RATE_LIMITS.signUp },
     { name: "auth-email", rule: RATE_LIMITS.authEmail },
   ],
+  // Espace client (HEP-64) : l'ancien mot de passe se devine aussi depuis une
+  // session volée, et chaque changement d'email fait partir un mail.
+  "/change-password": [{ name: "change-password", rule: RATE_LIMITS.login }],
+  "/change-email": [{ name: "auth-email-ip", rule: RATE_LIMITS.signUp }],
   "/two-factor/verify-totp": [{ name: "two-factor", rule: RATE_LIMITS.twoFactor }],
   "/two-factor/verify-backup-code": [{ name: "two-factor", rule: RATE_LIMITS.twoFactor }],
 };
@@ -203,19 +214,10 @@ export const auth = betterAuth({
         }),
       );
     },
+    // Un des neuf mails transactionnels (HEP-66) : gabarit de marque et
+    // mentions légales, comme les mails de commande.
     sendResetPassword: async ({ user, url }) => {
-      deliverInBackground(
-        accountEmail({
-          to: user.email,
-          subject: "Réinitialiser votre mot de passe",
-          intro:
-            "Vous avez demandé à réinitialiser le mot de passe de votre compte Héphaïstos.",
-          cta: "Choisir un nouveau mot de passe",
-          url,
-          outro:
-            "Ce lien est valable une heure. Si vous n'êtes pas à l'origine de cette demande, ignorez ce message : votre mot de passe actuel reste valable.",
-        }),
-      );
+      inBackground(() => sendTransactional("mot-de-passe-oublie", user.email, { url }));
     },
   },
 
@@ -248,6 +250,29 @@ export const auth = betterAuth({
   },
 
   user: {
+    /**
+     * Changement d'adresse depuis l'espace client (HEP-64), en deux clics :
+     * l'**ancienne** adresse approuve d'abord (un voleur de session ne peut
+     * pas détourner le compte en silence), puis la nouvelle est vérifiée par
+     * le mail de vérification habituel. L'adresse ne change qu'au second
+     * clic. Better Auth exige en plus une session récente (moins d'un jour).
+     */
+    changeEmail: {
+      enabled: true,
+      sendChangeEmailConfirmation: async ({ user, newEmail, url }) => {
+        deliverInBackground(
+          accountEmail({
+            to: user.email,
+            subject: "Changement d'adresse email",
+            intro: `Une demande vient d'être faite pour remplacer l'adresse de votre compte Héphaïstos par ${newEmail}.`,
+            cta: "Approuver le changement",
+            url,
+            outro:
+              "Après votre accord, un second lien sera envoyé à la nouvelle adresse pour la confirmer. Si vous n'êtes pas à l'origine de cette demande, ignorez ce message et changez votre mot de passe.",
+          }),
+        );
+      },
+    },
     additionalFields: {
       /**
        * `input: false` est la ligne qui compte : sans elle, un
@@ -289,6 +314,21 @@ export const auth = betterAuth({
   },
 
   hooks: { before: rateLimitHook, after: afterSessionHook },
+
+  databaseHooks: {
+    user: {
+      create: {
+        // Fiche client (HEP-74) : un compte sans commande doit aussi se
+        // retrouver en administration. Jamais bloquant — une inscription ne
+        // doit pas échouer pour un compteur ; le recalcul rattrape l'oubli.
+        after: async (user) => {
+          await refreshCustomer(db, user.email).catch((error) =>
+            captureError(error, { hook: "customer.on-signup" }),
+          );
+        },
+      },
+    },
+  },
 
   plugins: [
     // TOTP (application d'authentification). Obligatoire pour un admin,

@@ -14,10 +14,26 @@ import {
   OrderNoteForm,
   OrderStatusForm,
 } from "@/components/admin/order-actions";
+import {
+  DisputeEvidenceForm,
+  RefundForm,
+  RestockForm,
+  RetryRefundButton,
+} from "@/components/admin/order-refund";
+import {
+  DISPUTE_AWAITING_RESPONSE,
+  DISPUTE_REASON_LABEL,
+  DISPUTE_STATUS_LABEL,
+  disputeEvidenceDraft,
+} from "@/server/services/disputes";
+import { refundBalance, type RefundLine } from "@/lib/refund";
+import { OrderShipments } from "@/components/admin/order-shipments";
+import { canCreateShipment, estimateOrderWeight } from "@/server/services/shipments";
 import { ORDER_STATUS_LABEL, ORDER_STATUS_STYLE } from "@/lib/order-status";
 import { formatPrice } from "@/lib/format";
 import { preorderNotice } from "@/lib/dates";
-import { adminRoutes } from "@/lib/routes";
+import { pickupLabel } from "@/lib/pickup-point";
+import { adminRoutes, routes } from "@/lib/routes";
 import { AddressBlock, sameAddress } from "@/components/admin/order-address";
 
 type SearchParams = Promise<{ numero?: string | string[] }>;
@@ -29,6 +45,12 @@ const dateTime = new Intl.DateTimeFormat("fr-FR", {
 });
 
 const heading = "m-0 mb-3 text-[12px] font-semibold uppercase tracking-[.14em]";
+
+const REFUND_STATUS_LABEL = {
+  PENDING: "en attente de Stripe",
+  SUCCEEDED: "confirmé",
+  FAILED: "échoué",
+} as const;
 
 function statusLabel(status: string | null): string {
   if (!status) return "création";
@@ -69,6 +91,46 @@ async function OrderDetail({ searchParams }: { searchParams: SearchParams }) {
       ? (order.shippingAddress as Record<string, unknown>).phone
       : undefined;
 
+  // --- Remboursements et contestations (HEP-60) ------------------------------
+  const balance = refundBalance(
+    order,
+    order.refunds
+      .filter((r) => r.status !== "FAILED")
+      .map((r) => ({
+        amountCents: r.amountCents,
+        shippingCents: r.shippingCents,
+        lines: Array.isArray(r.lines) ? (r.lines as unknown as RefundLine[]) : null,
+      })),
+  );
+  const refundedCents = order.refunds.filter((r) => r.status === "SUCCEEDED").reduce((n, r) => n + r.amountCents, 0);
+  const refundable =
+    Boolean(order.stripePaymentIntentId) &&
+    ["PAID", "PREPARING", "SHIPPED", "DELIVERED", "PARTIALLY_REFUNDED"].includes(order.status);
+  const shipped = ["SHIPPED", "DELIVERED", "PARTIALLY_REFUNDED", "REFUNDED"].includes(order.status);
+  const openDisputes = order.disputes.filter((d) =>
+    (DISPUTE_AWAITING_RESPONSE as readonly string[]).includes(d.status),
+  );
+  // Ce que le formulaire client reçoit, et rien de plus : ni adresses ni journal.
+  const refundableOrder = {
+    subtotalCents: order.subtotalCents,
+    discountCents: order.discountCents,
+    shippingCents: order.shippingCents,
+    totalCents: order.totalCents,
+    items: order.items.map(({ id, nameSnapshot, skuSnapshot, priceCentsSnapshot, qty }) => ({
+      id,
+      nameSnapshot,
+      skuSnapshot,
+      priceCentsSnapshot,
+      qty,
+    })),
+  };
+  const restockItems = order.items.map((i) => ({
+    id: i.id,
+    nameSnapshot: i.nameSnapshot,
+    qty: i.qty,
+    restockable: Boolean(i.productId),
+  }));
+
   return (
     <>
       <div className="mb-8 flex flex-wrap items-start justify-between gap-4">
@@ -87,6 +149,19 @@ async function OrderDetail({ searchParams }: { searchParams: SearchParams }) {
               {preorderNotice(order.preorderShipsAt)}
             </p>
           )}
+          {openDisputes.map((d) => (
+            <p
+              key={d.id}
+              role="alert"
+              className="m-0 mt-3 border border-red-700/40 bg-red-700/5 px-3 py-2 text-[12.5px] text-red-800"
+            >
+              Paiement contesté ({DISPUTE_REASON_LABEL[d.reason] ?? d.reason}, {formatPrice(d.amountCents)}) —{" "}
+              {d.evidenceDueBy
+                ? `répondre avant le ${dateTime.format(d.evidenceDueBy)}`
+                : "délai de réponse inconnu : répondre au plus vite"}
+              . Preuves à envoyer plus bas.
+            </p>
+          ))}
         </div>
         <Link
           href={adminRoutes.packingSlip(order.number)}
@@ -211,10 +286,104 @@ async function OrderDetail({ searchParams }: { searchParams: SearchParams }) {
             {order.invoice && (
               <p className="m-0 mt-2 text-[13px]">
                 Facture <span className="font-mono">{order.invoice.number}</span> du{" "}
-                {dateTime.format(order.invoice.issuedAt)}
+                {dateTime.format(order.invoice.issuedAt)} —{" "}
+                <a
+                  href={routes.invoice(order.invoice.number)}
+                  target="_blank"
+                  rel="noopener"
+                  className="underline underline-offset-4"
+                >
+                  PDF
+                </a>
               </p>
             )}
           </section>
+
+          {/* Remboursements et avoirs (HEP-60). */}
+          {order.refunds.length > 0 && (
+            <section>
+              <h2 className={heading}>Remboursements</h2>
+              <ul className="m-0 grid list-none gap-3 p-0 text-[13px]">
+                {order.refunds.map((r) => (
+                  <li key={r.id} className="border-l border-line pl-3">
+                    <div>
+                      <strong className="tabular-nums">{formatPrice(r.amountCents)}</strong>
+                      {" · "}
+                      {REFUND_STATUS_LABEL[r.status]}
+                      {r.shippingCents > 0 && ` · dont port ${formatPrice(r.shippingCents)}`}
+                      {" · "}
+                      <span className="text-muted-ink">{dateTime.format(r.createdAt)}</span>
+                    </div>
+                    <div className="text-body">{r.reason}</div>
+                    {r.failureReason && <div className="text-[12px] text-muted-ink">{r.failureReason}</div>}
+                    {r.stripeRefundId && (
+                      <div className="font-mono text-[11.5px] text-muted-ink">{r.stripeRefundId}</div>
+                    )}
+                    {r.creditNote && (
+                      <div className="text-[12.5px]">
+                        Avoir <span className="font-mono">{r.creditNote.number}</span> —{" "}
+                        <a
+                          href={routes.creditNote(r.creditNote.number)}
+                          target="_blank"
+                          rel="noopener"
+                          className="underline underline-offset-4"
+                        >
+                          PDF
+                        </a>
+                      </div>
+                    )}
+                    {r.status === "PENDING" && !r.stripeRefundId && <RetryRefundButton refundId={r.id} />}
+                  </li>
+                ))}
+              </ul>
+              <p className="m-0 mt-3 text-[12.5px] text-muted-ink">
+                Remboursé : {formatPrice(refundedCents)} sur {formatPrice(order.totalCents)}
+                {balance.engagedCents > refundedCents &&
+                  ` · en attente de Stripe : ${formatPrice(balance.engagedCents - refundedCents)}`}
+              </p>
+            </section>
+          )}
+
+          {/* Contestations (HEP-60). */}
+          {order.disputes.length > 0 && (
+            <section>
+              <h2 className={heading}>Contestations</h2>
+              <div className="grid gap-6">
+                {order.disputes.map((d) => (
+                  <div key={d.id} className="text-[13px]">
+                    <p className="m-0 leading-[1.7]">
+                      <strong>{DISPUTE_STATUS_LABEL[d.status] ?? d.status}</strong> ·{" "}
+                      {DISPUTE_REASON_LABEL[d.reason] ?? d.reason} · {formatPrice(d.amountCents)}
+                      <br />
+                      <span className="text-[12px] text-muted-ink">
+                        Ouverte le {dateTime.format(d.createdAt)}
+                        {d.evidenceDueBy && ` · réponse avant le ${dateTime.format(d.evidenceDueBy)}`}
+                        {d.evidenceSubmittedAt && ` · preuves envoyées le ${dateTime.format(d.evidenceSubmittedAt)}`}
+                      </span>
+                      <br />
+                      <span className="font-mono text-[11.5px] text-muted-ink">{d.stripeDisputeId}</span>
+                    </p>
+                    {(DISPUTE_AWAITING_RESPONSE as readonly string[]).includes(d.status) && !d.evidenceSubmittedAt && (
+                      <div className="mt-4 border border-line p-4">
+                        <h3 className={heading}>Preuves à envoyer</h3>
+                        <DisputeEvidenceForm
+                          disputeId={d.id}
+                          draft={disputeEvidenceDraft({
+                            number: order.number,
+                            email: order.email,
+                            shippingAddress: order.shippingAddress,
+                            shippingCarrier: order.shippingCarrier,
+                            items: order.items,
+                            shipments: order.shipments,
+                          })}
+                        />
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
 
           {/* Preuve du consentement aux cookies au checkout (HEP-93). */}
           <section>
@@ -236,35 +405,53 @@ async function OrderDetail({ searchParams }: { searchParams: SearchParams }) {
             )}
           </section>
 
+          {/* Les CGV opposables au client : celles du jour de sa commande (HEP-81). */}
           <section>
-            <h2 className={heading}>Expéditions</h2>
-            {order.shipments.length === 0 ? (
-              <p className="m-0 text-[13px] text-muted-ink">
-                Aucun colis pour l&apos;instant.
-                {order.shippedAt && ` Marquée expédiée le ${dateTime.format(order.shippedAt)}.`}
+            <h2 className={heading}>CGV</h2>
+            {order.cgvVersion != null ? (
+              <p className="m-0 text-[13px] leading-[1.7]">
+                <Link
+                  href={adminRoutes.contentVersion("legal.cgv", order.cgvVersion)}
+                  className="underline underline-offset-4"
+                >
+                  Version {order.cgvVersion}
+                </Link>{" "}
+                en vigueur à la commande.
               </p>
             ) : (
-              <ul className="m-0 grid list-none gap-2 p-0 text-[13px]">
-                {order.shipments.map((s) => (
-                  <li key={s.id}>
-                    {s.carrier} · {s.method}
-                    {s.trackingNumber &&
-                      (s.trackingUrl ? (
-                        <>
-                          {" · "}
-                          <a href={s.trackingUrl} target="_blank" rel="noopener noreferrer" className="underline underline-offset-4">
-                            {s.trackingNumber} ↗
-                          </a>
-                        </>
-                      ) : (
-                        ` · ${s.trackingNumber}`
-                      ))}
-                    {s.shippedAt && ` · parti le ${dateTime.format(s.shippedAt)}`}
-                    {s.deliveredAt && ` · livré le ${dateTime.format(s.deliveredAt)}`}
-                  </li>
-                ))}
-              </ul>
+              <p className="m-0 text-[13px] text-muted-ink">
+                Texte initial du site, antérieur au premier enregistrement des CGV dans l&apos;admin.
+              </p>
             )}
+          </section>
+
+          <section>
+            <h2 className={heading}>Expéditions</h2>
+            {order.shippedAt && (
+              <p className="m-0 mb-3 text-[13px] text-muted-ink">
+                Marquée expédiée le {dateTime.format(order.shippedAt)}.
+              </p>
+            )}
+            <OrderShipments
+              orderId={order.id}
+              canCreate={canCreateShipment(order)}
+              estimatedGrams={await estimateOrderWeight(db, order.id)}
+              shipments={order.shipments.map((s) => ({
+                id: s.id,
+                carrier: s.carrier,
+                method: s.method,
+                state: s.state,
+                weightGrams: s.weightGrams,
+                status: s.status,
+                trackingNumber: s.trackingNumber,
+                trackingUrl: s.trackingUrl,
+                lastError: s.lastError,
+                pickupPoint: pickupLabel(s.pickupPointData),
+                hasLabel: s.sendcloudParcelId !== null,
+                shippedAt: s.shippedAt && dateTime.format(s.shippedAt),
+                deliveredAt: s.deliveredAt && dateTime.format(s.deliveredAt),
+              }))}
+            />
           </section>
 
           <section>
@@ -278,9 +465,13 @@ async function OrderDetail({ searchParams }: { searchParams: SearchParams }) {
                     <div className="tabular-nums text-[12px] text-muted-ink">
                       {dateTime.format(e.createdAt)} · {actorLabel(e.actorId, actorNames)}
                     </div>
-                    <div>
-                      {statusLabel(e.from)} → <strong>{statusLabel(e.to)}</strong>
-                    </div>
+                    {/* Un événement sans changement d'état (note de remboursement,
+                        de contestation, de remise en stock) n'affiche pas « Livrée → Livrée ». */}
+                    {e.from !== e.to && (
+                      <div>
+                        {statusLabel(e.from)} → <strong>{statusLabel(e.to)}</strong>
+                      </div>
+                    )}
                     {e.note && <div className="text-body">{e.note}</div>}
                   </li>
                 ))}
@@ -298,6 +489,15 @@ async function OrderDetail({ searchParams }: { searchParams: SearchParams }) {
             paid={order.status !== "PENDING"}
             shipped={order.status === "SHIPPED" || order.status === "DELIVERED"}
           />
+          {refundable && (
+            <section className="border border-line p-4">
+              <h3 className={heading}>Rembourser</h3>
+              <RefundForm orderId={order.id} order={refundableOrder} balance={balance} shipped={shipped} />
+            </section>
+          )}
+          {order.paidAt && order.status !== "CANCELED" && (
+            <RestockForm orderId={order.id} items={restockItems} />
+          )}
         </aside>
       </div>
     </>

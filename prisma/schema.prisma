@@ -74,6 +74,7 @@ model Product {
   priceChanges PriceChange[]
   /// Anciennes URL, redirigées en permanence vers la fiche (HEP-100).
   slugHistory ProductSlugHistory[]
+  reviews     Review[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -203,6 +204,9 @@ model Cart {
   // ne sait pas afficher un sélecteur de point relais.
   shippingMethod ShippingMethod?
   expiresAt      DateTime // libère les réservations de stock
+  // Panier abandonné déjà examiné par le cron Brevo (HEP-77) : signalé, ou
+  // écarté faute de consentement. Une fois par panier, jamais deux.
+  abandonedEventAt DateTime?
   createdAt      DateTime        @default(now())
   updatedAt      DateTime        @updatedAt
 
@@ -265,6 +269,10 @@ model Order {
   isPreorder      Boolean   @default(false)
   preorderShipsAt DateTime?
 
+  /// Version de `legal.cgv` en vigueur à la création (HEP-81). `null` : CGV
+  /// jamais enregistrées depuis l'admin, ou commande antérieure au versionnement.
+  cgvVersion Int?
+
   // --- Consentement et attribution (lot 12, HEP-91) ------------------------
   // Volontairement dans la MÊME migration que Order : la mesure serveur des
   // conversions part du webhook Stripe. Ajoutés après coup, ils imposent de
@@ -290,6 +298,9 @@ model Order {
   invoice     Invoice?
   returns     ReturnRequest[]
   redemptions DiscountRedemption[]
+  refunds     Refund[]
+  disputes    Dispute[]
+  reviews     Review[]
 
   createdAt DateTime  @default(now())
   paidAt    DateTime?
@@ -368,9 +379,102 @@ model Invoice {
   orderId    String   @unique
   number     String   @unique // FA-2026-000001
   blobUrl    String?
+  /// Vendeur figé à l’émission (HEP-61) : raison sociale, siège, SIRET, TVA.
+  /// Changer les réglages entreprise ne réécrit pas une facture émise. Null
+  /// pour les factures antérieures : le PDF lit alors les réglages du jour.
+  seller     Json?
   totalCents Int
   vatCents   Int
   issuedAt   DateTime @default(now())
+
+  creditNotes CreditNote[]
+}
+
+/// Remboursement (HEP-60), demandé depuis l'administration — jamais depuis
+/// Stripe, sinon la base et Stripe divergent sans bruit.
+///
+/// Le montant est **réservé** à la création (`PENDING`), sous verrou de la
+/// commande : deux remboursements simultanés ne peuvent jamais dépasser ce
+/// qui a été payé. Seul le webhook (`charge.refunded`, `refund.*`) le fait
+/// passer `SUCCEEDED` ; un échec Stripe le passe `FAILED` et libère la
+/// réservation.
+model Refund {
+  id             String       @id @default(uuid())
+  order          Order        @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  orderId        String
+  amountCents    Int
+  /// Part du port incluse dans `amountCents`.
+  shippingCents  Int          @default(0)
+  /// `lines` | `full` | `amount` | `external` (fait hors du tableau de bord).
+  mode           String
+  /// Lignes remboursées : `[{ orderItemId, qty, amountCents }]`.
+  lines          Json?
+  reason         String
+  status         RefundStatus @default(PENDING)
+  /// Transmise à Stripe en `Idempotency-Key` : un double clic ne rembourse pas deux fois.
+  idempotencyKey String       @unique
+  stripeRefundId String?      @unique
+  failureReason  String?
+  actorId        String?
+  createdAt      DateTime     @default(now())
+  settledAt      DateTime?
+
+  creditNote CreditNote?
+
+  @@index([orderId, status])
+}
+
+/// Compteur des avoirs, une ligne par exercice — même mécanique que
+/// `InvoiceCounter` : série continue et sans trou.
+model CreditNoteCounter {
+  year       Int      @id
+  lastNumber Int      @default(0)
+  updatedAt  DateTime @updatedAt
+}
+
+/// Avoir (HEP-60), émis quand Stripe confirme le remboursement et rattaché à
+/// la facture d'origine. Numéro tiré de `next_credit_note_number()`.
+model CreditNote {
+  id          String   @id @default(uuid())
+  number      String   @unique // AV-2026-000001
+  invoice     Invoice  @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+  invoiceId   String
+  refund      Refund   @relation(fields: [refundId], references: [id], onDelete: Restrict)
+  refundId    String   @unique
+  /// Vendeur figé à l'émission, comme la facture.
+  seller      Json
+  /// Lignes figées : `[{ description, sku, qty, unitCents, totalCents }]`.
+  lines       Json
+  adjustments Json
+  totalCents  Int
+  vatCents    Int
+  issuedAt    DateTime @default(now())
+
+  @@index([invoiceId])
+}
+
+/// Contestation de paiement (HEP-60). Un délai de réponse court dès
+/// `charge.dispute.created` : l'alerte part le jour même.
+model Dispute {
+  id                  String    @id @default(uuid())
+  order               Order?    @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  orderId             String?
+  stripeDisputeId     String    @unique
+  stripeChargeId      String?
+  amountCents         Int
+  currency            String    @default("eur")
+  reason              String
+  /// Statut Stripe tel quel : `needs_response`, `under_review`, `won`, `lost`…
+  status              String
+  evidenceDueBy       DateTime?
+  /// Preuves envoyées, telles que transmises à Stripe.
+  evidence            Json?
+  evidenceSubmittedAt DateTime?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  @@index([orderId])
+  @@index([status])
 }
 
 /// Idempotence du webhook Stripe : l'insertion précède le traitement.
@@ -382,6 +486,11 @@ model StripeEvent {
 
 // --- Livraison -------------------------------------------------------------
 
+/// Un colis (HEP-69). Un-à-plusieurs depuis `Order` : une étiquette refaite
+/// ou un renvoi après perte crée une seconde ligne, jamais une réécriture.
+///
+/// `state` est notre côté (l'étiquette existe-t-elle ?), `status` est celui du
+/// transporteur, tel que Sendcloud le libelle.
 model Shipment {
   id      String @id @default(uuid())
   order   Order  @relation(fields: [orderId], references: [id], onDelete: Cascade)
@@ -392,17 +501,35 @@ model Shipment {
   pickupPointId   String?
   pickupPointData Json?
 
-  sendcloudParcelId String?
-  trackingNumber    String?
-  trackingUrl       String?
-  labelUrl          String?
-  status            String?
+  // Le défaut vaut pour un colis saisi hors de Sendcloud, déjà étiqueté.
+  state       ShipmentState @default(ANNOUNCED)
+  weightGrams Int?
+
+  /// Envoyée à Sendcloud en `external_reference_id` : rejouer la même
+  /// référence rend l'étiquette existante au lieu d'en payer une seconde.
+  sendcloudReference  String? @unique
+  sendcloudShipmentId String? @unique
+  sendcloudParcelId   String? @unique
+  attempts            Int     @default(0)
+  lastError           String?
+
+  trackingNumber String?
+  trackingUrl    String?
+  labelUrl       String?
+  status         String?
+  /// Date du statut chez le transporteur : les webhooks arrivent dans le
+  /// désordre, un statut plus ancien ne doit pas écraser le dernier.
+  statusAt       DateTime?
 
   shippedAt   DateTime?
   deliveredAt DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @default(now()) @updatedAt
 
   @@index([orderId])
   @@index([trackingNumber])
+  // Colis à redemander à Sendcloud (cron).
+  @@index([state, updatedAt])
 }
 
 model ShippingRate {
@@ -501,6 +628,7 @@ model User {
   carts      Cart[]
   orders     Order[]
   addresses  Address[]
+  customers  Customer[]
 }
 
 model Session {
@@ -589,6 +717,39 @@ model Address {
   @@index([userId])
 }
 
+/// Fiche client en administration (HEP-74) : **une ligne par adresse email**,
+/// avec ou sans compte. Les achats sans compte sont regroupés ici par email,
+/// sinon la moitié de la clientèle resterait invisible.
+///
+/// `ordersCount` et `totalSpentCents` sont **dénormalisés** : la liste les
+/// affiche sans `COUNT` par ligne. Ils sont recalculés depuis les commandes à
+/// chaque changement d'état qui les touche (`refreshCustomer`), et
+/// `bun run customers:recompute` les remet tous d'aplomb.
+model Customer {
+  id              String    @id @default(uuid())
+  /// En minuscules : l'adresse saisie au tunnel ne l'est pas toujours.
+  email           String    @unique
+  /// Compte portant la même adresse, s'il existe. `SetNull` : supprimer le
+  /// compte (RGPD, HEP-68) ne fait pas disparaître l'historique d'achat.
+  user            User?     @relation(fields: [userId], references: [id], onDelete: SetNull)
+  userId          String?
+  /// Nom du compte, sinon celui de la dernière adresse de livraison.
+  name            String?
+  /// Commandes payées, ni annulées ni remboursées en totalité.
+  ordersCount     Int       @default(0)
+  /// Somme payée, remboursements partiels déduits.
+  totalSpentCents Int       @default(0)
+  firstOrderAt    DateTime?
+  lastOrderAt     DateTime?
+  /// Carnet de l'administration, jamais montré au client.
+  internalNote    String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@index([userId])
+  @@index([lastOrderAt])
+}
+
 /// Preuve du consentement newsletter — obligation RGPD (HEP-67).
 model Subscriber {
   id             String           @id @default(uuid())
@@ -602,10 +763,13 @@ model Subscriber {
   tokenExpiresAt DateTime?
   ipHash         String? // SHA-256 salé, jamais l'IP brute
   userAgent      String?
+  // Null = Brevo n'est pas à jour pour cette adresse (HEP-77, cf.
+  // `src/server/services/marketing.ts`). Remis à null à chaque changement.
   brevoSyncedAt  DateTime?
   createdAt      DateTime         @default(now())
 
   @@index([status])
+  @@index([brevoSyncedAt])
 }
 
 model Message {
@@ -622,32 +786,66 @@ model Message {
   @@index([status, createdAt])
 }
 
+/// Avis client (HEP-90). Déposé uniquement par un acheteur du produit
+/// (`verifiedPurchase`), toujours en `PENDING`, publié après modération.
 model Review {
   id               String       @id @default(uuid())
+  // `Cascade` : un produit ne se supprime pas en production (il s'archive) ;
+  // seul un produit de test ou un brouillon jamais vendu peut l'être.
+  product          Product?     @relation(fields: [productId], references: [id], onDelete: Cascade)
   productId        String?
+  /// Nom affiché : prénom et initiale, jamais le nom complet.
   authorName       String
+  /// Email de la commande, en minuscules — jamais affiché publiquement.
   email            String
   rating           Int
   title            String?
   body             String
   status           ReviewStatus @default(PENDING)
   verifiedPurchase Boolean      @default(false)
+  // `SetNull` : une commande ne se supprime pas, mais un avis ne doit pas
+  // bloquer la purge d'une commande de test.
+  order            Order?       @relation(fields: [orderId], references: [id], onDelete: SetNull)
   orderId          String?
+  /// Motif de rejet, obligatoire pour rejeter (cadre DGCCRF).
   adminNote        String?
   createdAt        DateTime     @default(now())
   publishedAt      DateTime?
 
+  /// Un seul avis par produit et par acheteur.
+  @@unique([productId, email])
   @@index([productId, status])
   @@index([status, createdAt])
 }
 
 /// Contenu éditorial en base : 'legal.cgv', 'histoire.intro', … (HEP-81)
+/// La ligne porte la version en vigueur ; chaque enregistrement recopie le
+/// texte dans `ContentBlockVersion`, qui n'est jamais réécrite.
 model ContentBlock {
   key       String   @id
   title     String?
   bodyMd    String
+  version   Int      @default(1)
   updatedAt DateTime @updatedAt
   updatedBy String?
+
+  versions ContentBlockVersion[]
+}
+
+/// Historique des textes (HEP-81). Les CGV opposables à un client sont celles
+/// en vigueur au moment de sa commande : `Order.cgvVersion` pointe ici.
+/// `Restrict` : un texte qui a des versions ne se supprime pas.
+model ContentBlockVersion {
+  id        String       @id @default(uuid())
+  block     ContentBlock @relation(fields: [key], references: [key], onDelete: Restrict)
+  key       String
+  version   Int
+  title     String?
+  bodyMd    String
+  createdAt DateTime     @default(now())
+  createdBy String?
+
+  @@unique([key, version])
 }
 
 /// Une seule ligne. Alimente les factures et les mentions légales (HEP-80).
@@ -767,9 +965,28 @@ enum OrderStatus {
   PARTIALLY_REFUNDED
 }
 
+enum RefundStatus {
+  PENDING
+  SUCCEEDED
+  FAILED
+}
+
 enum ShippingMethod {
   HOME
   PICKUP_POINT
+}
+
+enum ShipmentState {
+  /// Point relais choisi, aucune étiquette demandée (HEP-71).
+  DRAFT
+  /// Étiquette demandée, réponse de Sendcloud attendue ou à redemander.
+  PENDING
+  ANNOUNCED
+  /// Refus, ou trop d'échecs : une personne doit relancer ou abandonner.
+  FAILED
+  /// Annulation acceptée par Sendcloud, pas encore par le transporteur.
+  CANCELING
+  CANCELED
 }
 
 enum ReturnStatus {
@@ -805,4 +1022,43 @@ enum ReviewStatus {
   PENDING
   PUBLISHED
   REJECTED
+}
+
+// --- RGPD (HEP-68) -----------------------------------------------------------
+
+/// Registre des demandes d'exercice de droits (HEP-68) : qui, quand, quoi.
+/// C'est la preuve à produire en cas de contrôle de la CNIL.
+///
+/// Aucune donnée directement identifiante : la personne est désignée par un
+/// HMAC de son adresse (`subjectHash`), qui permet de retrouver « a-t-on
+/// traité une demande pour cette adresse ? » sans garder l'adresse d'un
+/// client qui a demandé l'effacement. `userId` n'a pas de clé étrangère :
+/// la ligne doit survivre à la suppression du compte.
+model DataRequest {
+  id          String            @id @default(uuid())
+  kind        DataRequestKind
+  status      DataRequestStatus
+  /// `compte` (le client lui-même) ou `admin` (demande reçue par mail, courrier…).
+  channel     String
+  subjectHash String
+  userId      String?
+  /// Admin qui a traité la demande, ou le client lui-même.
+  actorId     String?
+  /// Ce qui a été fait : nombres de lignes, propagations, motif d'un refus.
+  summary     Json?
+  createdAt   DateTime          @default(now())
+  completedAt DateTime?
+
+  @@index([subjectHash])
+  @@index([createdAt])
+}
+
+enum DataRequestKind {
+  EXPORT
+  ERASURE
+}
+
+enum DataRequestStatus {
+  COMPLETED
+  REFUSED
 }

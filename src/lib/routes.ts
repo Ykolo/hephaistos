@@ -9,6 +9,14 @@ export const routes = {
   contact: "/contact",
   newsletter: "/newsletter",
   legal: "/legal",
+  /** PDF d'une facture (HEP-61). `token` : jeton public de la commande, pour l'achat sans compte. */
+  invoice: (number: string, token?: string) =>
+    `/api/factures/${encodeURIComponent(number)}${token ? `?token=${encodeURIComponent(token)}` : ""}`,
+  /** Une page par texte légal (HEP-81) : `mentions-legales`, `cgv`… voir `LEGAL_PAGES`. */
+  legalPage: (slug: string) => `/legal/${slug}`,
+  /** PDF d'un avoir (HEP-60), mêmes règles d'accès que la facture. */
+  creditNote: (number: string, token?: string) =>
+    `/api/avoirs/${encodeURIComponent(number)}${token ? `?token=${encodeURIComponent(token)}` : ""}`,
 } as const;
 
 /**
@@ -25,6 +33,17 @@ export const accountRoutes = {
   forgotPassword: "/mot-de-passe-oublie",
   resetPassword: "/reinitialiser",
   home: "/compte",
+  /**
+   * Détail d'une commande (HEP-64). Numéro en paramètre de recherche, comme
+   * en administration : un segment dynamique rendrait le chrome bloquant.
+   */
+  order: (number: string) => `/compte/commande?numero=${encodeURIComponent(number)}`,
+  addresses: "/compte/adresses",
+  profile: "/compte/profil",
+  /** Mes données (HEP-68) : export et suppression du compte. */
+  data: "/compte/donnees",
+  /** Téléchargement de l'export JSON — une route, pas une page. */
+  dataExport: "/api/compte/donnees",
 } as const;
 
 /**
@@ -35,13 +54,33 @@ export const accountRoutes = {
  * chrome du site, hors `<Suspense>` — bloquant pour toute la page.
  */
 export const adminRoutes = {
+  /** Tableau de bord (HEP-79) : l'accueil de l'administration. */
+  dashboard: "/admin",
+  preorders: "/admin/precommandes",
+  messages: "/admin/messages",
+  product: (slug: string) => `/admin/produits/${encodeURIComponent(slug)}`,
+  /** La pile « à expédier » de l'écran Commandes. */
+  toShip: "/admin/commandes?quick=a-expedier",
   login: "/admin/connexion",
   security: "/admin/securite",
   auditLog: "/admin/journal",
+  /** Registre et traitement des demandes RGPD (HEP-68). */
+  rgpd: "/admin/rgpd",
+  rgpdExport: "/api/admin/rgpd/export",
   orders: "/admin/commandes",
   order: (number: string) => `/admin/commandes/fiche?numero=${encodeURIComponent(number)}`,
+  /** PDF, relayé par le serveur : Sendcloud exige nos clés pour le servir. */
+  shippingLabel: (shipmentId: string) => `/api/etiquettes/${encodeURIComponent(shipmentId)}`,
   packingSlip: (number: string) =>
     `/admin/commandes/preparation?numero=${encodeURIComponent(number)}`,
+  /** Textes éditables (HEP-81) : la liste, l'éditeur d'un texte, une version archivée. */
+  content: "/admin/contenus",
+  contentEdit: (key: string) => `/admin/contenus?cle=${encodeURIComponent(key)}`,
+  contentVersion: (key: string, version: number) =>
+    `/admin/contenus/version?cle=${encodeURIComponent(key)}&v=${version}`,
+  /** Fiches clients (HEP-74). L'identifiant, jamais l'email, dans l'URL. */
+  customers: "/admin/clients",
+  customer: (id: string) => `/admin/clients/fiche?id=${encodeURIComponent(id)}`,
 } as const;
 
 export const mainNav = [
@@ -49,3 +88,19 @@ export const mainNav = [
   { href: routes.histoire, label: "Histoire" },
   { href: routes.vision, label: "Vision" },
 ] as const;
+
+/**
+ * Avis clients (HEP-90). Paramètres de recherche plutôt que segments de
+ * chemin, pour la même raison que les commandes en admin.
+ */
+export const reviewRoutes = {
+  /** Formulaire de dépôt. `commande` : jeton du lien d'invitation. */
+  form: (params: { produit?: string; commande?: string } = {}) => {
+    const search = new URLSearchParams();
+    if (params.produit) search.set("produit", params.produit);
+    if (params.commande) search.set("commande", params.commande);
+    const query = search.toString();
+    return query ? `/avis/deposer?${query}` : "/avis/deposer";
+  },
+  admin: "/admin/avis",
+} as const;

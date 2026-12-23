@@ -26,7 +26,8 @@ export const PENDING_RETENTION_DAYS = 30;
  */
 export const RESEND_COOLDOWN_MINUTES = 10;
 
-export const NEWSLETTER_SOURCES = ["band", "hero", "produit", "menu", "checkout"] as const;
+// `compte` : depuis l'espace client (HEP-64), adresse déjà prouvée par la session.
+export const NEWSLETTER_SOURCES = ["band", "hero", "produit", "menu", "checkout", "compte"] as const;
 export type NewsletterSource = (typeof NEWSLETTER_SOURCES)[number];
 
 /** 32 octets, comme le jeton de suivi des commandes : hors de portée d'une énumération. */
@@ -118,7 +119,8 @@ export async function confirmSubscription(
   // doit répondre « déjà confirmée », pas « lien invalide ».
   await db.subscriber.update({
     where: { id: sub.id },
-    data: { status: "CONFIRMED", confirmedAt: now },
+    // `brevoSyncedAt` à null : le contact est à envoyer chez Brevo (HEP-77).
+    data: { status: "CONFIRMED", confirmedAt: now, brevoSyncedAt: null },
   });
   return "confirmed";
 }
@@ -136,7 +138,8 @@ export async function unsubscribe(db: Tx, rawToken: string | null): Promise<Unsu
   // Le jeton de confirmation tombe : un vieux lien ne doit pas réinscrire.
   await db.subscriber.update({
     where: { id: sub.id },
-    data: { status: "UNSUBSCRIBED", confirmToken: null, tokenExpiresAt: null },
+    // `brevoSyncedAt` à null : Brevo doit bloquer le contact (HEP-77).
+    data: { status: "UNSUBSCRIBED", confirmToken: null, tokenExpiresAt: null, brevoSyncedAt: null },
   });
   return "unsubscribed";
 }

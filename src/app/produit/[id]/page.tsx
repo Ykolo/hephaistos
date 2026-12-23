@@ -4,6 +4,7 @@ import { ProductDetail } from "@/components/product-detail";
 import { productMetadata } from "@/lib/metadata";
 import { routes } from "@/lib/routes";
 import { JsonLd } from "@/components/json-ld";
+import { ProductReviews } from "@/components/product-reviews";
 import { canonicalOrigin } from "@/lib/seo";
 import { productBreadcrumbJsonLd, productJsonLd } from "@/lib/seo/jsonld";
 import {
@@ -11,6 +12,7 @@ import {
   getProductBySlug,
   getProductPath,
   getProductRating,
+  getProductReviews,
   getProducts,
   getProductSlugs,
 } from "@/server/catalog";
@@ -47,10 +49,11 @@ export default async function ProductPage({
 
   // Une seule lecture du catalogue sert la fiche et l'upsell : les deux appels
   // partagent le même cache, il n'y a donc pas deux allers-retours en base.
-  const [product, all, rating, priceValidUntil] = await Promise.all([
+  const [product, all, rating, reviews, priceValidUntil] = await Promise.all([
     getProductBySlug(id),
     getProducts(),
     getProductRating(id),
+    getProductReviews(id),
     getPriceValidUntil(),
   ]);
 
@@ -78,6 +81,8 @@ export default async function ProductPage({
       <ProductDetail
         product={product}
         related={all.filter((p) => p.slug !== product.slug)}
+        rating={rating}
+        reviews={<ProductReviews slug={product.slug} rating={rating} reviews={reviews} />}
       />
     </>
   );

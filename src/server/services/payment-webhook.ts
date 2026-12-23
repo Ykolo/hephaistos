@@ -3,8 +3,12 @@ import type { PrismaClient } from "@/generated/prisma/client";
 import type { Tx } from "../db";
 import { ActionError } from "../errors";
 import { removeOrderedItems } from "./cart";
+import { readCompanySettings } from "./company";
+import { sellerSnapshot } from "@/lib/invoice";
 import { redeemDiscount } from "./discounts";
 import { cancelOrder, transitionOrder } from "./orders";
+import { recordStripeDispute } from "./disputes";
+import { reconcileChargeRefunds, settleStripeRefund } from "./refunds";
 import { decrementStock, expandToStockLines, oversellStock } from "./stock";
 
 /**
@@ -26,7 +30,15 @@ import { decrementStock, expandToStockLines, oversellStock } from "./stock";
 export type WebhookEffect =
   | { kind: "email"; template: string; orderId: string }
   /** Alerte `stripe-webhook` : un humain doit agir (rupture, montant, annulée payée…). */
-  | { kind: "alert"; message: string; orderId: string | null };
+  | { kind: "alert"; message: string; orderId: string | null }
+  /** Mail « remboursement effectué » au client, un par remboursement confirmé (HEP-60). */
+  | { kind: "refund-email"; refundId: string }
+  /** Mail d'alerte à la boutique : contestation ouverte, délai de réponse (HEP-60). */
+  | { kind: "dispute-email"; disputeId: string }
+  /** Achat à remonter à Meta CAPI / GA4 Measurement Protocol (HEP-95). */
+  | { kind: "tracking"; event: "purchase"; orderId: string }
+  /** Commande payée : compteurs et événements Brevo, pour les seuls abonnés confirmés (HEP-77). */
+  | { kind: "marketing"; orderId: string };
 
 export type WebhookOutcome = {
   /** `duplicate` : événement déjà traité, Stripe le rejoue — on répond 200 sans rien refaire. */
@@ -94,24 +106,25 @@ export async function handleStripeEvent(db: PrismaClient, event: Stripe.Event): 
         return { status: "processed", effects: [] };
       }
 
-      case "charge.dispute.created": {
-        // Traitement complet avec HEP-60. D'ici là, une contestation ne doit
-        // pas passer inaperçue : elle a un délai de réponse.
-        const dispute = event.data.object;
-        return {
-          status: "processed",
-          effects: [
-            {
-              kind: "alert",
-              message: `Contestation Stripe ${dispute.id} (${dispute.reason}) sur ${dispute.amount} centimes — à traiter dans le tableau de bord.`,
-              orderId: null,
-            },
-          ],
-        };
-      }
+      // --- Remboursements (HEP-60) -------------------------------------------
+      // Demandés depuis l'admin, confirmés ici. `charge.refunded` porte le
+      // cumul remboursé ; `refund.*` le détail d'un remboursement. Les deux
+      // convergent vers le même état, dans n'importe quel ordre.
+      case "charge.refunded":
+        return { status: "processed", effects: await reconcileChargeRefunds(tx, event.data.object) };
+
+      case "refund.created":
+      case "refund.updated":
+      case "refund.failed":
+        return { status: "processed", effects: await settleStripeRefund(tx, event.data.object) };
+
+      // --- Contestations (HEP-60) ------------------------------------------
+      case "charge.dispute.created":
+      case "charge.dispute.updated":
+      case "charge.dispute.closed":
+        return { status: "processed", effects: await recordStripeDispute(tx, event.type, event.data.object) };
 
       default:
-        // `charge.refunded` et les autres : HEP-60. Enregistrés, pas traités.
         return { status: "ignored", effects: [] };
     }
   });
@@ -177,6 +190,8 @@ async function confirmPayment(tx: Tx, session: Stripe.Checkout.Session): Promise
       totalCents: true,
       taxCents: true,
       discountCode: true,
+      consentAnalytics: true,
+      consentMarketing: true,
       items: { orderBy: { id: "asc" }, select: { productId: true, qty: true, nameSnapshot: true } },
     },
   });
@@ -259,14 +274,21 @@ async function confirmPayment(tx: Tx, session: Stripe.Checkout.Session): Promise
 
   // --- Facture -----------------------------------------------------------------
   // Numéro tiré dans cette transaction : un rollback le rend, la série reste
-  // continue (obligation française). Le PDF arrive avec HEP-61.
+  // continue (obligation française). Le vendeur est photographié au même
+  // instant (HEP-61) : la facture ne bougera plus si les réglages changent.
   const rows = await tx.$queryRaw<{ next_invoice_number: string }[]>`
     SELECT next_invoice_number(${new Date().getFullYear()}::int)
   `;
   const invoiceNumber = rows[0]?.next_invoice_number;
   if (!invoiceNumber) throw new Error("next_invoice_number n'a rien renvoyé — migration manquante ?");
   await tx.invoice.create({
-    data: { orderId: order.id, number: invoiceNumber, totalCents: order.totalCents, vatCents: order.taxCents },
+    data: {
+      orderId: order.id,
+      number: invoiceNumber,
+      totalCents: order.totalCents,
+      vatCents: order.taxCents,
+      seller: sellerSnapshot(await readCompanySettings(tx)),
+    },
   });
 
   // --- Panier --------------------------------------------------------------------
@@ -279,6 +301,12 @@ async function confirmPayment(tx: Tx, session: Stripe.Checkout.Session): Promise
   }
 
   if (transition.email) effects.push({ kind: "email", template: transition.email, orderId: order.id });
+  // Mesure serveur de l'achat (HEP-95), seulement si le client y a consenti
+  // au checkout. L'envoi lui-même part après la réponse, hors transaction.
+  if (order.consentMarketing || order.consentAnalytics) {
+    effects.push({ kind: "tracking", event: "purchase", orderId: order.id });
+  }
+  effects.push({ kind: "marketing", orderId: order.id });
   return effects;
 }
 

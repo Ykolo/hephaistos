@@ -1,3 +1,5 @@
+import { redirect } from "next/navigation";
+import { accountRoutes } from "@/lib/routes";
 import { headers } from "next/headers";
 import { auth, type AuthSession } from "./auth";
 import { ActionError } from "./errors";
@@ -64,4 +66,17 @@ export async function requireUser(): Promise<AuthSession> {
 export async function requireAdmin(): Promise<AuthSession> {
   const { requireAdminAction } = await import("./admin-guard");
   return (await requireAdminAction()).session;
+}
+
+/**
+ * Page de l'espace client (HEP-64) : la session, ou la page de connexion
+ * avec retour ici. À appeler dans une limite `Suspense` : elle lit les
+ * en-têtes.
+ */
+export async function requireUserPage(returnTo: string): Promise<AuthSession> {
+  const session = await getSession();
+  if (!session) {
+    redirect(`${accountRoutes.signIn}?raison=compte&suite=${encodeURIComponent(returnTo)}`);
+  }
+  return session;
 }

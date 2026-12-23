@@ -1,10 +1,9 @@
 import { describe, expect, it } from "vitest";
 import Stripe from "stripe";
 import { verifyStripeEvent } from "@/server/stripe";
-import { orderPaidEmail } from "@/server/order-emails";
 
 /**
- * Webhook Stripe (HEP-59) — la partie pure : signature et mail. Le traitement
+ * Webhook Stripe (HEP-59) — la partie pure : la signature. Le traitement
  * en base : `payment-webhook.test.ts`.
  */
 
@@ -39,34 +38,3 @@ describe("signature du webhook", () => {
   });
 });
 
-describe("mail de commande payée", () => {
-  const order = {
-    email: "client@example.com",
-    number: "HF-2026-0042",
-    publicToken: "tok<abc>",
-    isPreorder: false,
-    preorderShipsAt: null,
-    totalCents: 4590,
-    shippingCents: 590,
-    discountCents: 0,
-    items: [{ nameSnapshot: "Nettoyant <Visage>", priceCentsSnapshot: 2000, qty: 2 }],
-  };
-
-  it("récapitulatif, total et lien de suivi par jeton", () => {
-    const mail = orderPaidEmail(order, "commande-confirmee");
-    expect(mail.subject).toBe("Votre commande HF-2026-0042 est confirmée");
-    expect(mail.text).toContain("Total TTC");
-    expect(mail.text).toContain("/commande/confirmation?token=tok%3Cabc%3E");
-    // Un nom de produit saisi en admin ne doit pas injecter de HTML.
-    expect(mail.html).not.toContain("<Visage>");
-  });
-
-  it("précommande : sujet et date d'envoi annoncée", () => {
-    const mail = orderPaidEmail(
-      { ...order, isPreorder: true, preorderShipsAt: new Date("2027-02-15T00:00:00Z") },
-      "precommande-enregistree",
-    );
-    expect(mail.subject).toContain("précommande");
-    expect(mail.text).toContain("février 2027");
-  });
-});

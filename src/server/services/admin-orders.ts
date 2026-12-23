@@ -96,7 +96,7 @@ const AWAITING_SHIPMENT: OrderStatus[] = ["PAID", "PREPARING"];
  * Une précommande **sans** date reste dans la pile : c'est une anomalie
  * (la date est obligatoire), et une anomalie doit se voir, pas disparaître.
  */
-function quickFilterWhere(quick: QuickFilter, now: Date): Prisma.OrderWhereInput {
+export function quickFilterWhere(quick: QuickFilter, now: Date): Prisma.OrderWhereInput {
   const today = parisDay(now);
   switch (quick) {
     case "a-expedier":
@@ -186,7 +186,7 @@ function sortOf(search: OrderSearch): Prisma.SortOrder {
 // --- Liste --------------------------------------------------------------------
 
 /** Nom porté sur l'adresse figée, lu prudemment : c'est du JSON. */
-function customerName(address: Prisma.JsonValue): string | null {
+export function customerName(address: Prisma.JsonValue): string | null {
   if (!address || typeof address !== "object" || Array.isArray(address)) return null;
   const { firstName, lastName } = address as Record<string, unknown>;
   const name = [firstName, lastName].filter((p) => typeof p === "string" && p).join(" ");
@@ -295,8 +295,14 @@ export async function getAdminOrder(tx: Tx, number: string) {
       items: { orderBy: { nameSnapshot: "asc" } },
       // Même ordre que `listOrderEvents` : date puis identifiant.
       events: { orderBy: [{ createdAt: "asc" }, { id: "asc" }] },
-      shipments: { orderBy: { shippedAt: "asc" } },
+      shipments: { orderBy: { createdAt: "asc" } },
       invoice: { select: { number: true, issuedAt: true } },
+      // Remboursements et avoirs (HEP-60), du plus ancien au plus récent.
+      refunds: {
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+        include: { creditNote: { select: { number: true, issuedAt: true } } },
+      },
+      disputes: { orderBy: { createdAt: "desc" } },
     },
   });
 }

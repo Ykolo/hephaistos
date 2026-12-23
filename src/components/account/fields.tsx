@@ -12,8 +12,16 @@ export function Field({
   id,
   label,
   hint,
+  error,
   ...input
-}: { id: string; label: string; hint?: string } & React.InputHTMLAttributes<HTMLInputElement>) {
+}: {
+  id: string;
+  label: string;
+  hint?: string;
+  /** Erreur du serveur pour ce champ (HEP-64). */
+  error?: string;
+} & React.InputHTMLAttributes<HTMLInputElement>) {
+  const described = [hint ? `${id}-hint` : null, error ? `${id}-error` : null].filter(Boolean).join(" ");
   return (
     <div>
       <label className={labelCls} htmlFor={id}>
@@ -23,12 +31,18 @@ export function Field({
         id={id}
         name={id}
         className={inputCls}
-        aria-describedby={hint ? `${id}-hint` : undefined}
+        aria-describedby={described || undefined}
+        aria-invalid={error ? true : undefined}
         {...input}
       />
       {hint && (
         <span id={`${id}-hint`} className="mt-1 block text-[11.5px] leading-[1.5] text-muted-ink">
           {hint}
+        </span>
+      )}
+      {error && (
+        <span id={`${id}-error`} className="mt-1 block text-[11.5px] leading-[1.5] text-red-700">
+          {error}
         </span>
       )}
     </div>

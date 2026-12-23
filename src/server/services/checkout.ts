@@ -1,11 +1,13 @@
 import type Stripe from "stripe";
 import type { PrismaClient } from "@/generated/prisma/client";
 import { SHIPPING_METHOD_LABELS } from "@/lib/shipping";
+import type { PickupPoint } from "@/lib/pickup-point";
 import type { Address } from "@/lib/validation/address";
 import { ActionError } from "../errors";
 import { prepareCartForCheckout } from "./cart";
 import type { ConsentSnapshot } from "./consent";
-import { cartIdempotencyKey, placeOrder } from "./orders";
+import type { OrderAttribution } from "@/lib/tracking/attribution";
+import { cartIdempotencyKey, placeOrder, updatePendingDelivery } from "./orders";
 
 /**
  * Session Stripe Checkout (HEP-58) — le moment où le panier devient une
@@ -199,8 +201,11 @@ export type StartCheckoutInput = {
   email: string;
   shippingAddress: Address;
   billingAddress?: Address;
+  /** Relais choisi, déjà relu chez Sendcloud. Exigé si le panier est en point relais. */
+  pickupPoint?: PickupPoint;
   userId?: string;
   consent?: ConsentSnapshot;
+  attribution?: OrderAttribution;
   /** Origine publique du site, pour les URL de retour. */
   origin: string;
 };
@@ -252,6 +257,9 @@ export async function startCheckout(
 
   const idempotencyKey = await cartIdempotencyKey(db, input.cartToken);
   const placed = await placeOrder(db, { ...input, idempotencyKey });
+  // Revenu de Stripe pour corriger son adresse ou changer de relais : le panier
+  // n'a pas bougé, c'est la même commande, mais ses coordonnées sont à jour.
+  if (placed.replayed) await updatePendingDelivery(db, placed.id, input);
 
   const order = await db.order.findUniqueOrThrow({ where: { id: placed.id }, select: ORDER_SELECT });
   const urls = checkoutUrls(input.origin, order.publicToken);
@@ -290,6 +298,18 @@ export async function startCheckout(
   // expiration (HEP-59), le même panier donne une **nouvelle** commande, et
   // Stripe rendrait l'ancienne session — mise en cache 24 h sous cette clé.
   const anchor = sessionAnchor(order.createdAt, Date.now());
+
+  // La réservation doit tenir jusqu'à l'expiration **réelle** de la session.
+  // `until` a été posé avant la création de la commande, alors que l'ancre en
+  // part : avec la latence de la base (une seconde sur Neon), la réservation
+  // tombait juste avant la session — le stock redevenait disponible pendant
+  // que le client pouvait encore payer. On la prolonge, jamais on ne la raccourcit.
+  const sessionExpiresAt = new Date((anchor + CHECKOUT_SESSION_MINUTES * 60) * 1000);
+  await db.cartItem.updateMany({
+    where: { cartId, reservedUntil: { not: null, lt: sessionExpiresAt } },
+    data: { reservedUntil: sessionExpiresAt },
+  });
+
   const session = await gateway.createSession(
     buildSessionParams({ order, origin: input.origin, couponId: coupon?.id ?? null, anchor, cartId }),
     `checkout:${order.id}:${anchor}`,

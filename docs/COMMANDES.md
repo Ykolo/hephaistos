@@ -368,6 +368,94 @@ remettre.
 | 3. Commande perdue | Le webhook seul confirme ; la page de retour ne fait que lire | — (structurel) | « le navigateur se ferme » |
 | 3. Rejeu | `StripeEvent` inséré dans la transaction (`ON CONFLICT DO NOTHING`) | `skipDuplicates` | « rejoué trois fois, dont deux en même temps » |
 
+## La facture (HEP-61)
+
+Le numéro est tiré **dans la transaction du webhook**, au paiement et jamais
+avant, par `next_invoice_number(année)` : un compteur en table, pas une
+`SEQUENCE` — un rollback rend le numéro, la série reste continue et sans trou
+(`tests/invoice-db.test.ts` : 100 émissions parallèles, 100 numéros
+consécutifs). Au même instant, le vendeur est photographié dans
+`Invoice.seller` : changer le siège dans `/admin/reglages` ne réécrit pas une
+facture émise.
+
+Le PDF n'est pas stocké : `GET /api/factures/FA-2026-000001` le régénère à
+chaque téléchargement depuis ces données figées (`buildInvoiceDocument` dans
+`src/lib/invoice.ts` décide du contenu, `src/server/invoice-pdf.ts` le met en
+page). Une somme de lignes qui ne retombe pas sur le total payé fait échouer
+le rendu plutôt que produire une facture fausse. Accès : l'admin, le client
+connecté propriétaire, ou le jeton public de la commande (`?token=`, celui du
+lien de confirmation) ; tout autre cas reçoit la même 404 qu'un numéro
+inconnu. Liens dans `/compte`, la page de confirmation et la fiche commande
+admin.
+
+Mentions : raison sociale, forme et capital, siège, SIRET, TVA
+intracommunautaire, RCS, client, date, numéro, lignes, TVA ventilée par taux,
+totaux HT et TTC. Une mention absente des réglages s'imprime « à compléter »,
+jamais inventée — à faire relire par le comptable avant la mise en ligne.
+
+## Les colis (HEP-69)
+
+`src/server/services/shipments.ts` (métier), `src/server/sendcloud.ts`
+(API v3), `src/server/services/shipment-webhook.ts` (suivi).
+
+**L'état de la commande ne dépend jamais de Sendcloud.** Une panne laisse un
+colis en attente ; la commande, elle, continue.
+
+| `ShipmentState` | Sens |
+| --- | --- |
+| `DRAFT` | Réservé aux étiquettes groupées (HEP-72) |
+| `PENDING` | Demande enregistrée, réponse de Sendcloud inconnue |
+| `ANNOUNCED` | Étiquette créée, numéro de suivi reçu |
+| `FAILED` | Refus, ou cinq essais sans réponse : quelqu'un doit agir |
+| `CANCELING` / `CANCELED` | Annulation demandée / confirmée |
+
+1. Le colis est écrit `PENDING` **avant** l'appel, avec sa référence. L'appel
+   se fait hors transaction : aucun verrou n'attend un service externe.
+2. Sans réponse, la relance renvoie la **même** référence : si l'étiquette
+   existait déjà, Sendcloud la rend au lieu d'en facturer une seconde. Une
+   référence neuve n'est prise qu'après un refus du transporteur.
+3. `/api/cron/shipments` relance une fois par jour (limite du plan Vercel
+   Hobby) ; le bouton « Relancer » n'attend pas.
+
+Le webhook met à jour le colis, pas la commande : le passage en `SHIPPED` /
+`DELIVERED` et les mails sont HEP-72. **Annuler une commande n'annule pas son
+étiquette** : le faire sur la fiche.
+
+### Le point relais (HEP-71)
+
+Choisi sur `/panier`, avant Stripe (`PickupPointPicker`). Le navigateur
+n'envoie qu'un **identifiant** ; l'adresse est relue chez Sendcloud
+(`services/pickup-points.ts`) puis copiée dans un `Shipment` `DRAFT`, créé avec
+la commande donc **avant le paiement**. `createShipment` reprend ce brouillon ;
+après une étiquette annulée, la suivante garde le même relais.
+
+- **Panne de Sendcloud** : code `SHIPPING_UNAVAILABLE`, le tunnel propose la
+  livraison à domicile.
+- **Retour de Stripe sans payer** : même panier, donc même commande.
+  `updatePendingDelivery` y remet l'adresse et le relais du dernier envoi, tant
+  qu'elle est `PENDING`. L'**email**, lui, reste celui du premier envoi : il
+  porte les limites des codes promo et il est déjà figé dans la session Stripe.
+- **Rappel** : le relais figure dans les mails de commande, sur la page de
+  suivi et dans l'espace client. Le client n'y voit que les colis étiquetés
+  (`ANNOUNCED`) : ni brouillon, ni refus, ni étiquette annulée.
+- **Carte** : tuiles publiques de l'IGN (`data.geopf.fr`), chargées par le
+  navigateur du client, sans script ni clé. Son adresse IP est donc transmise à
+  l'IGN, ce que dit le texte initial de la politique de confidentialité.
+
+### Brancher le compte Sendcloud
+
+1. Créer une intégration « Sendcloud API » : clés dans `SENDCLOUD_PUBLIC_KEY`
+   et `SENDCLOUD_SECRET_KEY`.
+2. Y déclarer le webhook `https://<domaine>/api/sendcloud/webhook` et sa clé
+   de signature, à recopier dans `SENDCLOUD_WEBHOOK_KEY`.
+3. Relever les codes d'option du contrat (`SENDCLOUD_OPTION_COLISSIMO`,
+   `SENDCLOUD_OPTION_MONDIAL_RELAY`). Sans eux, la production refuse.
+4. Remplacer le carton provisoire (`PARCEL_SIZE_CM`, `src/lib/shipping.ts`).
+5. Passer un vrai colis de bout en bout, et vérifier au passage l'identifiant
+   de statut 93 (« retiré par le client »), non confirmé par la documentation.
+
+---
+
 ## Ce qui n'est pas encore là
 
 Le tunnel (HEP-58) est branché : `POST /api/checkout` → `startCheckout`
@@ -391,11 +479,8 @@ négatif, la commande est marquée et l'alerte part — le client est déjà
 débité. `checkout.session.expired` annule la commande et libère sa clé
 d'idempotence. Mails et alertes partent **après** la réponse à Stripe.
 
-Restent le compte Stripe (HEP-57), les remboursements et contestations
-(HEP-60 — une contestation déclenche déjà une alerte), la facture PDF
-(HEP-61) et les gabarits de mail (HEP-66).
-
-L'envoi réel des mails vient avec HEP-66 ; aujourd'hui le moteur nomme les
-gabarits sans les envoyer. Le moteur de codes promo est HEP-75 : `computeTotals`
+Restent le compte Stripe (HEP-57), le domaine d'envoi des mails (HEP-65 : sans
+`RESEND_API_KEY`, ils sont sautés et journalisés), le passage en `SHIPPED` /
+`DELIVERED` depuis le suivi (HEP-72) et les retours (HEP-73). Le moteur de codes promo est HEP-75 : `computeTotals`
 et `createOrder` reçoivent une remise **déjà validée**, ils ne vérifient ni les
 dates ni les quotas.

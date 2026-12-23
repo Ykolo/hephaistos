@@ -4,6 +4,9 @@ import { Reveal } from "@/components/reveal";
 import { NewsletterBand } from "@/components/newsletter-band";
 import { heroImages } from "@/lib/content";
 import { pageMetadata } from "@/lib/metadata";
+import { Markdown } from "@/components/markdown";
+import { parseMarkdown } from "@/lib/markdown";
+import { getContentBlock } from "@/server/content";
 
 export const metadata: Metadata = pageMetadata({
   title: "L'histoire — Le feu qui forge l'acier",
@@ -30,7 +33,12 @@ const pillars = [
   },
 ];
 
-export default function HistoirePage() {
+export default async function HistoirePage() {
+  const intro = await getContentBlock("histoire.intro");
+  const blocks = parseMarkdown(intro.bodyMd);
+  const lead = blocks.slice(0, 1);
+  const rest = blocks.slice(1);
+
   return (
     <div>
       <section className="relative flex min-h-[62vh] items-center justify-center overflow-hidden bg-ink text-center">
@@ -58,21 +66,14 @@ export default function HistoirePage() {
       </section>
 
       <section className="mx-auto max-w-[760px] px-6 py-[clamp(70px,11vw,150px)] text-center sm:px-10">
-        <Reveal className="m-0 mb-[50px] font-serif text-[clamp(1.4rem,3vw,2.1rem)] font-light leading-[1.5] text-ink-soft">
-          Héphaïstos, dieu de la forge, transformait la matière brute en
-          chefs-d&apos;œuvre. Le feu, la patience, le geste répété — jusqu&apos;à
-          la perfection.
+        {/* Éditable dans l'admin (HEP-81) : le premier paragraphe en chapeau,
+            le filet, puis la suite. */}
+        <Reveal>
+          <Markdown blocks={lead} variant="lead" />
         </Reveal>
         <Reveal className="mx-auto mb-[50px] h-px w-10 bg-ink" />
-        <Reveal className="m-0 mb-[26px] text-[15px] leading-[1.9] text-body">
-          Nous croyons que l&apos;homme se forge de la même façon : par la
-          discipline d&apos;un geste quotidien. Pas de promesse miracle. Pas de
-          superflu. Juste la rigueur d&apos;un rituel tenu, jour après jour.
-        </Reveal>
-        <Reveal className="m-0 text-[15px] leading-[1.9] text-body">
-          Héphaïstos, c&apos;est trois soins essentiels pensés pour la peau
-          masculine — et une conviction : prendre soin de soi est un acte de
-          respect envers ce que l&apos;on construit.
+        <Reveal>
+          <Markdown blocks={rest} className="leading-[1.9] [&_p]:mb-[26px] [&_p:last-child]:mb-0" />
         </Reveal>
         <Reveal className="mt-[46px]">
           <span className="inline-block border border-dashed border-line-dashed px-[22px] py-[10px] text-[11px] uppercase tracking-[.14em] text-gold">

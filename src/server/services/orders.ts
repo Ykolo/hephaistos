@@ -7,9 +7,14 @@ import { computeTotals, type Totals } from "./pricing";
 import { claimDiscountForOrder } from "./discounts";
 import { shippingForOrder } from "./shipping";
 import { currentVatRate } from "./company";
+import { currentCgvVersion } from "./content";
 import { sellingPrices } from "./promotions";
 import type { ConsentSnapshot } from "./consent";
+import type { OrderAttribution } from "@/lib/tracking/attribution";
+import { refreshCustomer } from "./customers";
+import type { PickupPoint } from "@/lib/pickup-point";
 import type { Address } from "@/lib/validation/address";
+import { STATS_CHANGING_STATUSES } from "@/lib/customers";
 
 /**
  * Commandes — modèle et création (HEP-52), cycle de vie (HEP-53),
@@ -34,6 +39,14 @@ import type { Address } from "@/lib/validation/address";
  */
 const PUBLIC_TOKEN_BYTES = 32;
 
+export type DeliveryDetails = {
+  shippingAddress: Address;
+  billingAddress?: Address;
+  pickupPoint?: PickupPoint;
+};
+
+const PICKUP_REQUIRED = "Choisissez un point relais pour continuer.";
+
 export type CreateOrderInput = {
   /** Panier serveur d'origine (HEP-46). Ses lignes sont figées ici. */
   cartToken: string;
@@ -41,6 +54,8 @@ export type CreateOrderInput = {
   shippingAddress: Address;
   /** Absente = identique à l'adresse de livraison, cas de très loin le plus fréquent. */
   billingAddress?: Address;
+  /** Relais choisi (HEP-71). Ignoré si le panier est livré à domicile. */
+  pickupPoint?: PickupPoint;
   /**
    * Clé d'idempotence produite au rendu du panier (HEP-54).
    *
@@ -57,6 +72,11 @@ export type CreateOrderInput = {
    * serveur ne partira pas.
    */
   consent?: ConsentSnapshot;
+  /**
+   * `_fbp`, `_fbc`, `_ga`, navigateur (HEP-95, HEP-96), déjà filtrés par ce
+   * consentement. Absents = achat non attribué.
+   */
+  attribution?: OrderAttribution;
 };
 
 /** Ligne de commande figée. */
@@ -179,6 +199,11 @@ export async function createOrder(
     lines: cart.items.map((i) => ({ qty: i.qty, weightGrams: i.product.weightGrams })),
   });
 
+  const pickup = shipping.method === "PICKUP_POINT";
+  if (pickup && !input.pickupPoint) {
+    throw new ActionError("VALIDATION", PICKUP_REQUIRED, { pickupPointId: PICKUP_REQUIRED });
+  }
+
   const totals = computeTotals({
     lines,
     discount,
@@ -230,6 +255,14 @@ export async function createOrder(
       consentMarketing: input.consent?.marketing ?? false,
       consentAt: input.consent?.at ?? null,
       consentRecordId: input.consent?.recordId ?? null,
+      fbp: input.attribution?.fbp ?? null,
+      fbc: input.attribution?.fbc ?? null,
+      gaClientId: input.attribution?.gaClientId ?? null,
+      clientUserAgent: input.attribution?.clientUserAgent ?? null,
+
+      // Les CGV opposables sont celles du jour de la commande (HEP-81) : leur
+      // version est figée ici, comme le prix et le taux de TVA.
+      cgvVersion: await currentCgvVersion(tx),
 
       // Copiées, pas référencées : voir `src/lib/validation/address.ts`.
       shippingAddress: input.shippingAddress,
@@ -241,6 +274,21 @@ export async function createOrder(
       preorderShipsAt,
 
       items: { create: items },
+      // Colis en brouillon, qui porte le relais **avant** le paiement (HEP-71).
+      // L'étiquette le reprendra (`createShipment`).
+      ...(pickup && input.pickupPoint
+        ? {
+            shipments: {
+              create: {
+                state: "DRAFT",
+                carrier: shipping.carrier,
+                method: shipping.method,
+                pickupPointId: input.pickupPoint.id,
+                pickupPointData: input.pickupPoint,
+              },
+            },
+          }
+        : {}),
     },
     select: { id: true, number: true, publicToken: true },
   });
@@ -259,6 +307,31 @@ export async function createOrder(
   });
 
   return { ...order, totals };
+}
+
+/**
+ * Met à jour où livrer une commande **pas encore payée** (HEP-71).
+ *
+ * Les montants n'en dépendent pas : changer de mode de livraison modifie le
+ * panier, donc donne une autre commande. Une fois payée, plus rien ne bouge
+ * d'ici — la condition est dans l'écriture, le webhook peut passer au même
+ * instant.
+ */
+export async function updatePendingDelivery(db: PrismaClient, orderId: string, details: DeliveryDetails): Promise<void> {
+  await db.$transaction(async (tx) => {
+    const { count } = await tx.order.updateMany({
+      where: { id: orderId, status: "PENDING" },
+      data: {
+        shippingAddress: details.shippingAddress,
+        billingAddress: details.billingAddress ?? details.shippingAddress,
+      },
+    });
+    if (count === 0 || !details.pickupPoint) return;
+    await tx.shipment.updateMany({
+      where: { orderId, state: "DRAFT" },
+      data: { pickupPointId: details.pickupPoint.id, pickupPointData: details.pickupPoint },
+    });
+  });
 }
 
 /**
@@ -290,6 +363,13 @@ export async function findOrderByPublicToken(tx: Tx, token: string) {
       totalCents: true,
       currency: true,
       shippingAddress: true,
+      invoice: { select: { number: true } },
+      shipments: {
+        where: { pickupPointId: { not: null } },
+        orderBy: { createdAt: "desc" },
+        take: 1,
+        select: { pickupPointData: true },
+      },
       items: {
         select: {
           nameSnapshot: true,
@@ -320,7 +400,7 @@ export type OrderActor =
   /** Webhook Stripe — la seule source de vérité du paiement (HEP-59). */
   | { kind: "stripe" };
 
-function actorIdOf(actor: OrderActor): string {
+export function actorIdOf(actor: OrderActor): string {
   switch (actor.kind) {
     case "admin":
       return actor.id;
@@ -373,16 +453,20 @@ export function canTransition(from: OrderStatus, to: OrderStatus): boolean {
  * webhook produirait deux mails pour un même passage à `PAID`, et un état
  * changé par un chemin oublié n'en produirait aucun.
  *
- * `null` est une décision, pas un trou : `PREPARING` est un état interne, et
- * `DELIVERED` est déjà notifié par le transporteur. Prévenir le client que sa
- * commande est « en préparation » n'apporte rien et use la boîte mail.
+ * `null` est une décision, pas un trou : `PREPARING` est un état interne.
+ * Prévenir le client que sa commande est « en préparation » n'apporte rien et
+ * use la boîte mail.
+ *
+ * `DELIVERED` a son mail (HEP-66, « Colis livré » fait partie des neuf du
+ * parent) : le transporteur prévient de la livraison, pas de la marque — c'est
+ * le moment où le client peut signaler un colis abîmé.
  */
 export const TRANSITION_EMAIL: Record<OrderStatus, string | null> = {
   PENDING: null, // la commande n'est pas payée : rien à annoncer
   PAID: "commande-confirmee",
   PREPARING: null,
   SHIPPED: "commande-expediee",
-  DELIVERED: null,
+  DELIVERED: "commande-livree",
   CANCELED: "commande-annulee",
   PARTIALLY_REFUNDED: "remboursement-partiel",
   REFUNDED: "remboursement",
@@ -430,7 +514,7 @@ export async function transitionOrder(
 ): Promise<TransitionResult> {
   const order = await tx.order.findUnique({
     where: { id: input.orderId },
-    select: { status: true, isPreorder: true },
+    select: { status: true, isPreorder: true, email: true },
   });
   if (!order) throw new ActionError("NOT_FOUND", "Cette commande est introuvable.");
 
@@ -476,6 +560,12 @@ export async function transitionOrder(
       note: input.note ?? null,
     },
   });
+
+  // Compteurs de la fiche client (HEP-74), dans la même transaction : payée,
+  // annulée ou remboursée, la commande et le client bougent ensemble.
+  if (STATS_CHANGING_STATUSES.includes(input.to)) {
+    await refreshCustomer(tx, order.email);
+  }
 
   const email =
     (order.isPreorder ? PREORDER_EMAIL[input.to] : undefined) ??

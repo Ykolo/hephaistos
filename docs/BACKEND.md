@@ -267,11 +267,18 @@ model Shipment {
   method    ShippingMethod        // HOME | PICKUP_POINT
   pickupPointId   String?
   pickupPointData Json?
-  sendcloudParcelId String?
+  state     ShipmentState @default(ANNOUNCED) // notre avancement (HEP-69)
+  weightGrams Int?
+  sendcloudReference  String? @unique // clé d'idempotence envoyée à Sendcloud
+  sendcloudShipmentId String? @unique
+  sendcloudParcelId   String? @unique
+  attempts  Int @default(0)
+  lastError String?
+  statusAt  DateTime?             // horodatage transporteur, écarte les webhooks en retard
   trackingNumber  String?
   trackingUrl     String?
   labelUrl        String?
-  status    String?
+  status    String?               // libellé du transporteur
   shippedAt DateTime?
   deliveredAt DateTime?
 }

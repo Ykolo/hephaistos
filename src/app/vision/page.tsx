@@ -3,6 +3,9 @@ import { Reveal } from "@/components/reveal";
 import { NewsletterBand } from "@/components/newsletter-band";
 import { Eyebrow } from "@/components/primitives";
 import { pageMetadata } from "@/lib/metadata";
+import { Markdown } from "@/components/markdown";
+import { parseMarkdown } from "@/lib/markdown";
+import { getContentBlock } from "@/server/content";
 
 export const metadata: Metadata = pageMetadata({
   title: "La vision — L'avenir de la marque",
@@ -35,7 +38,9 @@ const phases = [
   },
 ];
 
-export default function VisionPage() {
+export default async function VisionPage() {
+  const intro = await getContentBlock("vision.intro");
+
   return (
     <div>
       <section className="mx-auto max-w-[900px] px-6 pb-[clamp(40px,5vw,60px)] pt-[clamp(70px,10vw,130px)] text-center sm:px-14">
@@ -47,12 +52,12 @@ export default function VisionPage() {
             La vision
           </h1>
         </Reveal>
-        <Reveal
-          delay={120}
-          className="mx-auto max-w-[50ch] font-serif text-[1.2rem] leading-[1.65] text-body"
-        >
-          Héphaïstos ne s&apos;arrête pas aux Fondations. Voici où nous allons —
-          un rituel qui grandit avec ceux qui le suivent.
+        {/* Éditable dans l'admin (HEP-81). */}
+        <Reveal delay={120} className="mx-auto max-w-[50ch]">
+          <Markdown
+            blocks={parseMarkdown(intro.bodyMd)}
+            className="font-serif text-[1.2rem] leading-[1.65] [&_p:last-child]:mb-0"
+          />
         </Reveal>
       </section>
 

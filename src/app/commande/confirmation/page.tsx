@@ -4,9 +4,14 @@ import Link from "next/link";
 import { connection } from "next/server";
 import { routes } from "@/lib/routes";
 import { formatPrice } from "@/lib/format";
+import { orderPickupPoint } from "@/lib/pickup-point";
+import { PickupPointNote } from "@/components/pickup-point-note";
 import { db } from "@/server/db";
 import { findOrderByPublicToken } from "@/server/services/orders";
 import { OrderPendingRefresh } from "@/components/order-pending-refresh";
+import { TrackOnView } from "@/components/tracking";
+import { OrderTracking } from "@/components/order-tracking";
+import { findShipmentsByPublicToken } from "@/server/services/order-tracking";
 
 export const metadata: Metadata = {
   title: "Votre commande",
@@ -55,6 +60,8 @@ async function Confirmation({ searchParams }: { searchParams: SearchParams }) {
   }
 
   const paid = order.status !== "PENDING" && order.status !== "CANCELED";
+  // Page de suivi du mail de confirmation (HEP-64) : lisible sans compte.
+  const shipments = await findShipmentsByPublicToken(db, token);
 
   return (
     <>
@@ -69,6 +76,32 @@ async function Confirmation({ searchParams }: { searchParams: SearchParams }) {
       </p>
 
       {order.status === "PENDING" && <OrderPendingRefresh />}
+
+      {/* Pixel Meta : même `eventID` que l'envoi serveur (HEP-95), Meta
+          fusionne les deux. Seulement une fois le paiement vu. */}
+      {paid && (
+        <TrackOnView
+          onceKey={`purchase:${order.number}`}
+          event={{
+            name: "purchase",
+            orderNumber: order.number,
+            valueCents: order.totalCents,
+            items: order.items.map((i) => ({
+              id: i.skuSnapshot,
+              name: i.nameSnapshot,
+              priceCents: i.priceCentsSnapshot,
+              qty: i.qty,
+            })),
+          }}
+        />
+      )}
+
+      <OrderTracking
+        status={order.status}
+        shipments={shipments}
+        preorderShipsAt={order.isPreorder ? order.preorderShipsAt : null}
+        className="mb-10"
+      />
 
       <ul className="m-0 mb-6 list-none border-t border-line-strong p-0 text-left">
         {order.items.map((item) => (
@@ -94,6 +127,21 @@ async function Confirmation({ searchParams }: { searchParams: SearchParams }) {
           <span className="tabular-nums">{formatPrice(order.totalCents)}</span>
         </li>
       </ul>
+
+      {order.invoice && (
+        <p className="m-0 mb-6 text-[12px]">
+          <a
+            href={routes.invoice(order.invoice.number, token)}
+            target="_blank"
+            rel="noopener"
+            className="underline underline-offset-4"
+          >
+            Télécharger la facture {order.invoice.number} (PDF)
+          </a>
+        </p>
+      )}
+
+      <PickupPointNote point={orderPickupPoint(order.shipments)} className="mb-8" />
 
       <Link href={routes.shop} className="text-[12px] underline underline-offset-4">
         Continuer sur la boutique

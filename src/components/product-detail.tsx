@@ -9,9 +9,11 @@ import { NewsletterBand } from "@/components/newsletter-band";
 import { formatPriceCompact, formatPricePer100ml } from "@/lib/format";
 import { preorderNotice } from "@/lib/dates";
 import { AddToCart } from "@/components/add-to-cart";
+import { TrackOnView } from "@/components/tracking";
 import { routes, SHOP_BREADCRUMB_LABEL } from "@/lib/routes";
 import type { ProductView } from "@/lib/products";
 import { OfferBadge, ProductPrice } from "@/components/product-price";
+import { formatAverage, ratingDisplay, reviewCountLabel, type RatingSummary } from "@/lib/reviews";
 
 const reassurance = [
   { t: "Fabriqué en France", d: "Formulation locale" },
@@ -72,10 +74,17 @@ function Accordion({
 export function ProductDetail({
   product: current,
   related,
+  rating = null,
+  reviews,
 }: {
   product: ProductView;
   related: ProductView[];
+  /** Avis **publiés** uniquement (HEP-90) — jamais une note en dur. */
+  rating?: RatingSummary | null;
+  /** Section des avis, rendue côté serveur. */
+  reviews?: React.ReactNode;
 }) {
+  const ratingShown = ratingDisplay(rating);
   const [qty, setQty] = useState(1);
   const [acc, setAcc] = useState<AccKey>("benef");
 
@@ -84,6 +93,12 @@ export function ProductDetail({
 
   return (
     <div>
+      <TrackOnView
+        event={{
+          name: "view_item",
+          item: { id: current.sku, name: current.name, priceCents: current.priceCents, qty: 1 },
+        }}
+      />
       {/* breadcrumb */}
       <div className="mx-auto max-w-[1320px] px-5 pt-6 text-[11px] uppercase tracking-[.12em] text-muted-ink2 sm:px-14">
         <Link href={routes.home}>Accueil</Link>
@@ -128,9 +143,20 @@ export function ProductDetail({
           <div className="mb-[30px] flex flex-wrap items-center gap-[18px]">
             <ProductPrice product={current} size="detail" />
             <OfferBadge product={current} className="border border-ink" />
-            <span className="text-[11px] uppercase tracking-[.16em] text-ink">
-              ★★★★★ <span className="text-muted-ink2">· Programme pilote</span>
-            </span>
+            {ratingShown.kind !== "none" && (
+              <a href="#avis" className="text-[11px] uppercase tracking-[.16em] text-ink no-underline">
+                {ratingShown.kind === "average" ? (
+                  <>
+                    <span aria-hidden="true">★ </span>
+                    {formatAverage(ratingShown.average)}
+                    <span className="sr-only"> sur 5</span>{" "}
+                    <span className="text-muted-ink2">· {reviewCountLabel(ratingShown.count)}</span>
+                  </>
+                ) : (
+                  <span className="text-muted-ink2">{reviewCountLabel(ratingShown.count)}</span>
+                )}
+              </a>
+            )}
           </div>
           {/*
             Prix à l'unité de mesure — affichage obligatoire pour les produits
@@ -246,6 +272,8 @@ export function ProductDetail({
           </div>
         </div>
       </section>
+
+      {reviews}
 
       {/* UPSELL */}
       <section className="bg-sand px-5 py-[clamp(60px,9vw,120px)] sm:px-14">

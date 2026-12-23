@@ -9,6 +9,13 @@ import {
   sitemapSource,
   type ProductPathStatus,
 } from "./services/catalog";
+import {
+  listLatestPublishedReviews,
+  listPublishedReviews,
+  siteRatingSummary,
+  type PublicReview,
+  type SiteReview,
+} from "./services/reviews";
 import type { ProductView } from "@/lib/products";
 import { defaultPriceValidUntil, type RatingSummary } from "@/lib/seo/jsonld";
 
@@ -83,6 +90,32 @@ export async function getProductRating(slug: string): Promise<RatingSummary | nu
   return publishedRatingSummary(db, slug);
 }
 
+/** Avis publiés d'une fiche, chronologiques (HEP-90). */
+export async function getProductReviews(slug: string): Promise<PublicReview[]> {
+  "use cache";
+  cacheTag(catalogTags.reviews, catalogTags.product(slug));
+  cacheLife("hours");
+  return listPublishedReviews(db, slug);
+}
+
+/** Page `/avis` : derniers avis publiés et note de la boutique (HEP-90). */
+export async function getSiteReviews(): Promise<{ reviews: SiteReview[]; rating: RatingSummary | null }> {
+  "use cache";
+  cacheTag(catalogTags.reviews);
+  cacheLife("hours");
+  const [reviews, rating] = await Promise.all([listLatestPublishedReviews(db), siteRatingSummary(db)]);
+  return { reviews, rating };
+}
+
+/**
+ * À appeler après chaque décision de modération (HEP-90) : la fiche, sa note
+ * JSON-LD et la page `/avis` reflètent la décision à la requête suivante.
+ */
+export function invalidateReviews(slug?: string | null): void {
+  updateTag(catalogTags.reviews);
+  if (slug) updateTag(catalogTags.product(slug));
+}
+
 /**
  * Fin de validité des prix déclarés en JSON-LD (HEP-99). L'horloge est lue
  * dans un cache : avec `cacheComponents`, une fiche prérendue ne peut pas
@@ -149,11 +182,12 @@ export async function getProductSlugs(): Promise<string[]> {
  * Données du sitemap (HEP-97). Étiquetées `products` : publier ou archiver un
  * produit dans l'admin appelle `invalidateCatalog()`, et le sitemap suit à la
  * requête suivante, sans redéploiement. Les réglages entreprise invalident
- * leur propre étiquette, reprise ici pour la date des mentions légales.
+ * leur propre étiquette, reprise ici pour la date des mentions légales ; les
+ * textes éditables (HEP-81) aussi.
  */
 export async function getSitemapSource() {
   "use cache";
-  cacheTag(catalogTags.all, "company-settings");
+  cacheTag(catalogTags.all, "company-settings", "content-blocks");
   cacheLife("hours");
   return sitemapSource(db);
 }

@@ -13,7 +13,7 @@ import { sharedSentryOptions } from "@/lib/sentry-scrub";
  * La newsletter (HEP-67) passe par un Route Handler, pour n'avoir qu'une URL
  * à protéger alors que son formulaire est sur presque toutes les pages.
  *
- * À compléter au fil des lots : avis (HEP-90), inscription (HEP-63).
+ * À compléter au fil des lots : inscription (HEP-63).
  */
 initBotId({
   protect: [
@@ -22,6 +22,8 @@ initBotId({
     // Passage au paiement (HEP-58) : chaque appel crée une commande et une
     // session Stripe — un robot qui le martèle remplirait les deux.
     { path: "/api/checkout", method: "POST" },
+    // Dépôt d'un avis (HEP-90).
+    { path: "/avis/deposer", method: "POST" },
   ],
 });
 

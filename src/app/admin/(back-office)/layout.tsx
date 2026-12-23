@@ -1,10 +1,11 @@
 import { Suspense } from "react";
 import Link from "next/link";
 import { SignOutButton } from "@/components/admin/sign-out-button";
-import { adminRoutes } from "@/lib/routes";
+import { adminRoutes, reviewRoutes } from "@/lib/routes";
 import { requireAdminPage } from "@/server/admin-guard";
 import { db } from "@/server/db";
 import { countNewMessages } from "@/server/services/messages";
+import { countPendingReviews } from "@/server/services/reviews";
 
 /**
  * Back-office (HEP-78) : tout ce qui est sous ce groupe exige un admin
@@ -27,7 +28,7 @@ export default function BackOfficeLayout({ children }: { children: React.ReactNo
 
 async function AdminGate({ children }: { children: React.ReactNode }) {
   const session = await requireAdminPage();
-  const newMessages = await countNewMessages(db);
+  const [newMessages, pendingReviews] = await Promise.all([countNewMessages(db), countPendingReviews(db)]);
 
   return (
     <>
@@ -41,8 +42,14 @@ async function AdminGate({ children }: { children: React.ReactNode }) {
           </span>
         </div>
         <nav className="flex flex-wrap gap-5 text-[13px]">
+          <Link href={adminRoutes.dashboard} className="underline underline-offset-4">
+            Tableau de bord
+          </Link>
           <Link href={adminRoutes.orders} className="underline underline-offset-4">
             Commandes
+          </Link>
+          <Link href={adminRoutes.customers} className="underline underline-offset-4">
+            Clients
           </Link>
           <Link href="/admin/produits" className="underline underline-offset-4">
             Produits
@@ -68,11 +75,29 @@ async function AdminGate({ children }: { children: React.ReactNode }) {
               </span>
             )}
           </Link>
+          <Link href={adminRoutes.content} className="underline underline-offset-4">
+            Textes
+          </Link>
+          <Link href={reviewRoutes.admin} className="underline underline-offset-4">
+            Avis
+            {pendingReviews > 0 && (
+              <span className="ml-1 font-semibold">
+                ({pendingReviews}
+                <span className="sr-only"> à modérer</span>)
+              </span>
+            )}
+          </Link>
           <Link href="/admin/reglages" className="underline underline-offset-4">
             Réglages
           </Link>
+          <Link href="/admin/exports" className="underline underline-offset-4">
+            Exports
+          </Link>
           <Link href={adminRoutes.auditLog} className="underline underline-offset-4">
             Journal
+          </Link>
+          <Link href={adminRoutes.rgpd} className="underline underline-offset-4">
+            RGPD
           </Link>
           <Link href={adminRoutes.security} className="underline underline-offset-4">
             Sécurité

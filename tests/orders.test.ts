@@ -98,6 +98,16 @@ describe("lignes figées", () => {
     expect(stored.items[0].skuSnapshot).toBe(p.sku);
   });
 
+  it("la version des CGV en vigueur est figée sur la commande (HEP-81)", async () => {
+    // Lecture seule des CGV : la base de dev est partagée, le texte n'est pas
+    // modifié ici — le versionnement est couvert par `content-blocks.test.ts`.
+    const p = await createTestProduct({ stock: 10 });
+    const current = await testDb.contentBlock.findUnique({ where: { key: "legal.cgv" }, select: { version: true } });
+    const order = await place(await cartWith(p, 1));
+    const stored = await testDb.order.findUniqueOrThrow({ where: { id: order.id }, select: { cgvVersion: true } });
+    expect(stored.cgvVersion).toBe(current?.version ?? null);
+  });
+
   it("archiver un produit laisse la commande lisible et complète", async () => {
     // Deuxième definition of done. `productId` tombe à null, tout le reste
     // survit — c'est exactement ce que les snapshots servent à garantir.

@@ -2,6 +2,7 @@ import { formatAddress, type CompanyInfo } from "@/lib/company";
 import { SITE_NAME } from "@/lib/metadata";
 import type { ProductAvailability, ProductView } from "@/lib/products";
 import { routes, SHOP_BREADCRUMB_LABEL } from "@/lib/routes";
+import { MIN_REVIEWS_FOR_AVERAGE } from "@/lib/reviews";
 
 /**
  * Données structurées JSON-LD (HEP-99) — le seul générateur du site.
@@ -140,8 +141,13 @@ export function defaultPriceValidUntil(now: Date): string {
 /** Note moyenne et nombre d'avis **publiés** — jamais une valeur en dur. */
 export type RatingSummary = { count: number; average: number };
 
+/**
+ * Rien sous `MIN_REVIEWS_FOR_AVERAGE` avis publiés (HEP-90) : la fiche
+ * n'affiche pas de moyenne en dessous, et Google exige que la note déclarée
+ * soit celle que la page montre.
+ */
 export function aggregateRating(summary: RatingSummary | null | undefined): JsonLdAggregateRating | undefined {
-  if (!summary || summary.count <= 0 || !Number.isFinite(summary.average)) return undefined;
+  if (!summary || summary.count < MIN_REVIEWS_FOR_AVERAGE || !Number.isFinite(summary.average)) return undefined;
   return {
     "@type": "AggregateRating",
     ratingValue: Math.round(summary.average * 10) / 10,

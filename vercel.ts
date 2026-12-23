@@ -67,6 +67,12 @@ export const config: VercelConfig = {
     // Purge des inscriptions newsletter jamais confirmées (HEP-67). Quotidien,
     // comme l'autre : c'est la seule cadence que le plan Hobby accepte.
     { path: "/api/cron/newsletter", schedule: "30 4 * * *" },
+    // Durées de conservation RGPD (HEP-68) : paniers abandonnés, journal
+    // d'activité, registre échu. Quotidien, pour la même raison.
+    { path: "/api/cron/retention", schedule: "0 5 * * *" },
+    // Étiquettes restées sans réponse de Sendcloud (HEP-69). Filet quotidien :
+    // la fiche commande permet de relancer tout de suite.
+    { path: "/api/cron/shipments", schedule: "30 5 * * *" },
   ],
 
   headers: [
@@ -121,7 +127,8 @@ export const config: VercelConfig = {
          *
          * `img-src` couvre Vercel Blob, et Shopify tant que la migration des
          * images n'est pas passée en production (HEP-23). `vercel.live` est
-         * la barre d'outils des previews.
+         * la barre d'outils des previews. `data.geopf.fr` : le fond de carte
+         * IGN du choix de point relais (HEP-71), des images seulement.
          *
          * Écrite d'un bloc, pour la même raison que `source` ci-dessus : une
          * valeur assemblée en JavaScript ne serait pas lue.
@@ -129,7 +136,7 @@ export const config: VercelConfig = {
         {
           key: "Content-Security-Policy-Report-Only",
           value:
-            "default-src 'self'; script-src 'self' 'unsafe-inline' https://vercel.live; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.public.blob.vercel-storage.com https://hephaistosparis.com; font-src 'self'; connect-src 'self' https://vercel.live; frame-src https://vercel.live; frame-ancestors 'none'; form-action 'self' https://checkout.stripe.com; base-uri 'self'; object-src 'none'",
+            "default-src 'self'; script-src 'self' 'unsafe-inline' https://vercel.live; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.public.blob.vercel-storage.com https://hephaistosparis.com https://data.geopf.fr; font-src 'self'; connect-src 'self' https://vercel.live; frame-src https://vercel.live; frame-ancestors 'none'; form-action 'self' https://checkout.stripe.com; base-uri 'self'; object-src 'none'",
         },
       ],
     },
