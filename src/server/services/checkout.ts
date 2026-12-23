@@ -290,6 +290,18 @@ export async function startCheckout(
   // expiration (HEP-59), le même panier donne une **nouvelle** commande, et
   // Stripe rendrait l'ancienne session — mise en cache 24 h sous cette clé.
   const anchor = sessionAnchor(order.createdAt, Date.now());
+
+  // La réservation doit tenir jusqu'à l'expiration **réelle** de la session.
+  // `until` a été posé avant la création de la commande, alors que l'ancre en
+  // part : avec la latence de la base (une seconde sur Neon), la réservation
+  // tombait juste avant la session — le stock redevenait disponible pendant
+  // que le client pouvait encore payer. On la prolonge, jamais on ne la raccourcit.
+  const sessionExpiresAt = new Date((anchor + CHECKOUT_SESSION_MINUTES * 60) * 1000);
+  await db.cartItem.updateMany({
+    where: { cartId, reservedUntil: { not: null, lt: sessionExpiresAt } },
+    data: { reservedUntil: sessionExpiresAt },
+  });
+
   const session = await gateway.createSession(
     buildSessionParams({ order, origin: input.origin, couponId: coupon?.id ?? null, anchor, cartId }),
     `checkout:${order.id}:${anchor}`,

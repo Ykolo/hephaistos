@@ -92,3 +92,80 @@ export const cancelOrderSchema = z.object({
     .min(3, { error: "Indiquez la raison de l'annulation." })
     .max(500, { error: "Le motif ne peut pas dépasser 500 caractères." }),
 });
+
+// --- Remboursements, remise en stock, contestations (HEP-60) ----------------
+
+const refundReason = z
+  .string({ error: "Indiquez la raison du remboursement." })
+  .trim()
+  .min(3, { error: "Indiquez la raison du remboursement." })
+  .max(500, { error: "Le motif ne peut pas dépasser 500 caractères." });
+
+const orderLines = z
+  .array(
+    z.object({
+      orderItemId: z.uuid({ error: "Ligne invalide." }),
+      qty: z.coerce.number().int().min(0).max(1000),
+    }),
+  )
+  .max(100);
+
+/**
+ * Trois façons de rembourser, et pas une de plus : tout, par ligne, ou un
+ * montant libre. Le montant n'est **jamais** reçu pour les deux premières —
+ * le serveur le calcule depuis la commande figée.
+ */
+export const refundOrderSchema = z.discriminatedUnion("mode", [
+  z.object({ orderId, mode: z.literal("full"), reason: refundReason }),
+  z.object({
+    orderId,
+    mode: z.literal("lines"),
+    lines: orderLines,
+    includeShipping: z.boolean().default(false),
+    reason: refundReason,
+  }),
+  z.object({
+    orderId,
+    mode: z.literal("amount"),
+    amountCents: z.coerce
+      .number({ error: "Montant invalide." })
+      .int({ error: "Montant invalide." })
+      .min(1, { error: "Indiquez un montant supérieur à zéro." }),
+    reason: refundReason,
+  }),
+]);
+
+export const retryRefundSchema = z.object({ refundId: z.uuid({ error: "Remboursement invalide." }) });
+
+export const restockOrderSchema = z.object({
+  orderId,
+  lines: orderLines,
+  note: z
+    .string({ error: "Indiquez la raison de la remise en stock." })
+    .trim()
+    .min(3, { error: "Indiquez la raison de la remise en stock." })
+    .max(500),
+});
+
+const evidenceText = (max: number) =>
+  z
+    .string()
+    .trim()
+    .max(max)
+    .optional()
+    .transform((v) => (v ? v : undefined));
+
+export const disputeEvidenceSchema = z.object({
+  disputeId: z.uuid({ error: "Contestation invalide." }),
+  evidence: z.object({
+    customer_name: evidenceText(200),
+    customer_email_address: evidenceText(200),
+    shipping_address: evidenceText(500),
+    shipping_carrier: evidenceText(100),
+    shipping_tracking_number: evidenceText(100),
+    shipping_date: evidenceText(20),
+    product_description: evidenceText(2000),
+    refund_policy_disclosure: evidenceText(2000),
+    uncategorized_text: evidenceText(10000),
+  }),
+});

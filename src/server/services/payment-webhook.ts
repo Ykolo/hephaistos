@@ -7,6 +7,8 @@ import { readCompanySettings } from "./company";
 import { sellerSnapshot } from "@/lib/invoice";
 import { redeemDiscount } from "./discounts";
 import { cancelOrder, transitionOrder } from "./orders";
+import { recordStripeDispute } from "./disputes";
+import { reconcileChargeRefunds, settleStripeRefund } from "./refunds";
 import { decrementStock, expandToStockLines, oversellStock } from "./stock";
 
 /**
@@ -28,7 +30,11 @@ import { decrementStock, expandToStockLines, oversellStock } from "./stock";
 export type WebhookEffect =
   | { kind: "email"; template: string; orderId: string }
   /** Alerte `stripe-webhook` : un humain doit agir (rupture, montant, annulée payée…). */
-  | { kind: "alert"; message: string; orderId: string | null };
+  | { kind: "alert"; message: string; orderId: string | null }
+  /** Mail « remboursement effectué » au client, un par remboursement confirmé (HEP-60). */
+  | { kind: "refund-email"; refundId: string }
+  /** Mail d'alerte à la boutique : contestation ouverte, délai de réponse (HEP-60). */
+  | { kind: "dispute-email"; disputeId: string };
 
 export type WebhookOutcome = {
   /** `duplicate` : événement déjà traité, Stripe le rejoue — on répond 200 sans rien refaire. */
@@ -96,24 +102,25 @@ export async function handleStripeEvent(db: PrismaClient, event: Stripe.Event): 
         return { status: "processed", effects: [] };
       }
 
-      case "charge.dispute.created": {
-        // Traitement complet avec HEP-60. D'ici là, une contestation ne doit
-        // pas passer inaperçue : elle a un délai de réponse.
-        const dispute = event.data.object;
-        return {
-          status: "processed",
-          effects: [
-            {
-              kind: "alert",
-              message: `Contestation Stripe ${dispute.id} (${dispute.reason}) sur ${dispute.amount} centimes — à traiter dans le tableau de bord.`,
-              orderId: null,
-            },
-          ],
-        };
-      }
+      // --- Remboursements (HEP-60) -------------------------------------------
+      // Demandés depuis l'admin, confirmés ici. `charge.refunded` porte le
+      // cumul remboursé ; `refund.*` le détail d'un remboursement. Les deux
+      // convergent vers le même état, dans n'importe quel ordre.
+      case "charge.refunded":
+        return { status: "processed", effects: await reconcileChargeRefunds(tx, event.data.object) };
+
+      case "refund.created":
+      case "refund.updated":
+      case "refund.failed":
+        return { status: "processed", effects: await settleStripeRefund(tx, event.data.object) };
+
+      // --- Contestations (HEP-60) ------------------------------------------
+      case "charge.dispute.created":
+      case "charge.dispute.updated":
+      case "charge.dispute.closed":
+        return { status: "processed", effects: await recordStripeDispute(tx, event.type, event.data.object) };
 
       default:
-        // `charge.refunded` et les autres : HEP-60. Enregistrés, pas traités.
         return { status: "ignored", effects: [] };
     }
   });

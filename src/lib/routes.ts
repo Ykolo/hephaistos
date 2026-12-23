@@ -14,6 +14,9 @@ export const routes = {
     `/api/factures/${encodeURIComponent(number)}${token ? `?token=${encodeURIComponent(token)}` : ""}`,
   /** Une page par texte légal (HEP-81) : `mentions-legales`, `cgv`… voir `LEGAL_PAGES`. */
   legalPage: (slug: string) => `/legal/${slug}`,
+  /** PDF d'un avoir (HEP-60), mêmes règles d'accès que la facture. */
+  creditNote: (number: string, token?: string) =>
+    `/api/avoirs/${encodeURIComponent(number)}${token ? `?token=${encodeURIComponent(token)}` : ""}`,
 } as const;
 
 /**

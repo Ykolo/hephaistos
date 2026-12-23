@@ -326,7 +326,7 @@ export type OrderActor =
   /** Webhook Stripe — la seule source de vérité du paiement (HEP-59). */
   | { kind: "stripe" };
 
-function actorIdOf(actor: OrderActor): string {
+export function actorIdOf(actor: OrderActor): string {
   switch (actor.kind) {
     case "admin":
       return actor.id;

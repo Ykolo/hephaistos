@@ -1,6 +1,8 @@
 import Stripe from "stripe";
 import { ActionError } from "./errors";
 import type { CheckoutGateway, CheckoutSessionRef } from "./services/checkout";
+import type { DisputeGateway } from "./services/disputes";
+import { RefundRejectedError, type RefundGateway } from "./services/refunds";
 
 /**
  * Client Stripe du serveur (HEP-58).
@@ -70,5 +72,38 @@ export const stripeGateway: CheckoutGateway = {
   async createCoupon(params, idempotencyKey) {
     const coupon = await stripe().coupons.create(params, { idempotencyKey });
     return { id: coupon.id };
+  },
+};
+
+/**
+ * Refus certains de Stripe : la requête a été lue et rejetée, rien n'a été
+ * remboursé. Une erreur de connexion ou un 5xx, eux, laissent le doute.
+ */
+function isDefiniteRejection(error: unknown): error is Error {
+  return (
+    error instanceof Stripe.errors.StripeInvalidRequestError ||
+    error instanceof Stripe.errors.StripeCardError ||
+    error instanceof Stripe.errors.StripePermissionError ||
+    error instanceof Stripe.errors.StripeAuthenticationError
+  );
+}
+
+/** Passerelle réelle des remboursements et contestations (HEP-60). */
+export const stripeRefundGateway: RefundGateway & DisputeGateway = {
+  async createRefund({ paymentIntentId, amountCents, metadata }, idempotencyKey) {
+    try {
+      const refund = await stripe().refunds.create(
+        { payment_intent: paymentIntentId, amount: amountCents, metadata, reason: "requested_by_customer" },
+        { idempotencyKey },
+      );
+      return { id: refund.id, status: refund.status };
+    } catch (error) {
+      if (isDefiniteRejection(error)) throw new RefundRejectedError(error.message);
+      throw error;
+    }
+  },
+  async submitDisputeEvidence(stripeDisputeId, evidence) {
+    const dispute = await stripe().disputes.update(stripeDisputeId, { evidence, submit: true });
+    return { status: dispute.status };
   },
 };

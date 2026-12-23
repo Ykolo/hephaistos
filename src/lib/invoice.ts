@@ -77,6 +77,12 @@ export type InvoiceLine = {
 };
 
 export type InvoiceDocument = {
+  /** Titre : « FACTURE » par défaut, « AVOIR » pour un avoir (HEP-60). */
+  title?: string;
+  /** Références de l'en-tête. Par défaut : numéro, date, commande. */
+  references?: [label: string, value: string][];
+  /** Intitulé du bloc client. Par défaut : « FACTURÉ À ». */
+  buyerLabel?: string;
   number: string;
   issuedOn: string;
   orderNumber: string;
@@ -107,7 +113,7 @@ export function formatVatRate(bps: number): string {
   return `${new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 2 }).format(bps / 100)} %`;
 }
 
-function sellerBlock(seller: InvoiceSeller): InvoiceDocument["seller"] & { missing: string[] } {
+export function sellerBlock(seller: InvoiceSeller): InvoiceDocument["seller"] & { missing: string[] } {
   const missing: string[] = [];
   const need = (value: string | null | undefined, label: string): string => {
     if (value && value.trim()) return value;
@@ -145,7 +151,7 @@ function sellerBlock(seller: InvoiceSeller): InvoiceDocument["seller"] & { missi
 }
 
 /** Adresse de facturation telle que copiée sur la commande (voir `addressSchema`). */
-function buyerBlock(address: unknown, email: string): string[] {
+export function buyerBlock(address: unknown, email: string): string[] {
   const a = (address && typeof address === "object" ? address : {}) as Record<string, unknown>;
   const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : null);
   const name = [str(a.firstName), str(a.lastName)].filter(Boolean).join(" ");
