@@ -118,7 +118,8 @@ export async function confirmSubscription(
   // doit répondre « déjà confirmée », pas « lien invalide ».
   await db.subscriber.update({
     where: { id: sub.id },
-    data: { status: "CONFIRMED", confirmedAt: now },
+    // `brevoSyncedAt` à null : le contact est à envoyer chez Brevo (HEP-77).
+    data: { status: "CONFIRMED", confirmedAt: now, brevoSyncedAt: null },
   });
   return "confirmed";
 }
@@ -136,7 +137,8 @@ export async function unsubscribe(db: Tx, rawToken: string | null): Promise<Unsu
   // Le jeton de confirmation tombe : un vieux lien ne doit pas réinscrire.
   await db.subscriber.update({
     where: { id: sub.id },
-    data: { status: "UNSUBSCRIBED", confirmToken: null, tokenExpiresAt: null },
+    // `brevoSyncedAt` à null : Brevo doit bloquer le contact (HEP-77).
+    data: { status: "UNSUBSCRIBED", confirmToken: null, tokenExpiresAt: null, brevoSyncedAt: null },
   });
   return "unsubscribed";
 }

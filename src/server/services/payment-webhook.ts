@@ -36,7 +36,9 @@ export type WebhookEffect =
   /** Mail d'alerte à la boutique : contestation ouverte, délai de réponse (HEP-60). */
   | { kind: "dispute-email"; disputeId: string }
   /** Achat à remonter à Meta CAPI / GA4 Measurement Protocol (HEP-95). */
-  | { kind: "tracking"; event: "purchase"; orderId: string };
+  | { kind: "tracking"; event: "purchase"; orderId: string }
+  /** Commande payée : compteurs et événements Brevo, pour les seuls abonnés confirmés (HEP-77). */
+  | { kind: "marketing"; orderId: string };
 
 export type WebhookOutcome = {
   /** `duplicate` : événement déjà traité, Stripe le rejoue — on répond 200 sans rien refaire. */
@@ -304,6 +306,7 @@ async function confirmPayment(tx: Tx, session: Stripe.Checkout.Session): Promise
   if (order.consentMarketing || order.consentAnalytics) {
     effects.push({ kind: "tracking", event: "purchase", orderId: order.id });
   }
+  effects.push({ kind: "marketing", orderId: order.id });
   return effects;
 }
 

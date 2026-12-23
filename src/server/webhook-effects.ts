@@ -1,4 +1,5 @@
 import { db } from "./db";
+import { onOrderPaid } from "./marketing";
 import { captureCritical, captureError } from "./observability";
 import { sendOrderEmail } from "./order-emails";
 import { sendDisputeAlertEmail, sendRefundEmail } from "./refund-emails";
@@ -31,6 +32,10 @@ export async function runWebhookEffects(effects: WebhookEffect[], eventId: strin
         break;
       case "dispute-email":
         await sendDisputeAlertEmail(effect.disputeId).catch(() => undefined);
+        break;
+      case "marketing":
+        // Brevo (HEP-77) : ne lève jamais, une panne est rattrapée par le cron.
+        await onOrderPaid(effect.orderId);
         break;
       case "tracking":
         // Ne lève jamais : un Meta ou un Google indisponible est journalisé,

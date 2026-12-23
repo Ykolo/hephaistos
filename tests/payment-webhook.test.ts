@@ -132,7 +132,10 @@ describe("checkout.session.completed", () => {
     expect(download?.owner.publicToken).toBe(paid.publicToken);
     expect((await testDb.product.findUniqueOrThrow({ where: { id: product.id } })).stock).toBe(8);
     expect(await testDb.cartItem.count({ where: { cartId: cart.id } })).toBe(0);
-    expect(outcome.effects).toEqual([{ kind: "email", template: "commande-confirmee", orderId: order.id }]);
+    expect(outcome.effects).toEqual([
+      { kind: "email", template: "commande-confirmee", orderId: order.id },
+      { kind: "marketing", orderId: order.id },
+    ]);
   });
 
   it("consentement au checkout : attribution recopiée, mesure serveur renvoyée en effet (HEP-95)", async () => {
