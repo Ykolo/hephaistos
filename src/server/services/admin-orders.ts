@@ -295,7 +295,7 @@ export async function getAdminOrder(tx: Tx, number: string) {
       items: { orderBy: { nameSnapshot: "asc" } },
       // Même ordre que `listOrderEvents` : date puis identifiant.
       events: { orderBy: [{ createdAt: "asc" }, { id: "asc" }] },
-      shipments: { orderBy: { shippedAt: "asc" } },
+      shipments: { orderBy: { createdAt: "asc" } },
       invoice: { select: { number: true, issuedAt: true } },
     },
   });

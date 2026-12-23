@@ -23,6 +23,12 @@ import { computeTotals, type PricingDiscount, type PricingLine, type Totals } fr
  */
 export const PACKAGING_GRAMS = 150;
 
+/** Format du carton par défaut, déclaré au transporteur (HEP-69). PROVISOIRE, comme le poids. */
+export const PARCEL_SIZE_CM = { length: 20, width: 15, height: 10 } as const;
+
+/** Au-delà, ni Colissimo ni Mondial Relay ne prennent le colis. */
+export const MAX_PARCEL_GRAMS = 30_000;
+
 /** Une tranche de la grille, telle que le navigateur la reçoit. */
 export type ShippingRateView = {
   carrier: string;

@@ -14,6 +14,8 @@ import {
   OrderNoteForm,
   OrderStatusForm,
 } from "@/components/admin/order-actions";
+import { OrderShipments } from "@/components/admin/order-shipments";
+import { canCreateShipment, estimateOrderWeight } from "@/server/services/shipments";
 import { ORDER_STATUS_LABEL, ORDER_STATUS_STYLE } from "@/lib/order-status";
 import { formatPrice } from "@/lib/format";
 import { preorderNotice } from "@/lib/dates";
@@ -238,33 +240,30 @@ async function OrderDetail({ searchParams }: { searchParams: SearchParams }) {
 
           <section>
             <h2 className={heading}>Expéditions</h2>
-            {order.shipments.length === 0 ? (
-              <p className="m-0 text-[13px] text-muted-ink">
-                Aucun colis pour l&apos;instant.
-                {order.shippedAt && ` Marquée expédiée le ${dateTime.format(order.shippedAt)}.`}
+            {order.shippedAt && (
+              <p className="m-0 mb-3 text-[13px] text-muted-ink">
+                Marquée expédiée le {dateTime.format(order.shippedAt)}.
               </p>
-            ) : (
-              <ul className="m-0 grid list-none gap-2 p-0 text-[13px]">
-                {order.shipments.map((s) => (
-                  <li key={s.id}>
-                    {s.carrier} · {s.method}
-                    {s.trackingNumber &&
-                      (s.trackingUrl ? (
-                        <>
-                          {" · "}
-                          <a href={s.trackingUrl} target="_blank" rel="noopener noreferrer" className="underline underline-offset-4">
-                            {s.trackingNumber} ↗
-                          </a>
-                        </>
-                      ) : (
-                        ` · ${s.trackingNumber}`
-                      ))}
-                    {s.shippedAt && ` · parti le ${dateTime.format(s.shippedAt)}`}
-                    {s.deliveredAt && ` · livré le ${dateTime.format(s.deliveredAt)}`}
-                  </li>
-                ))}
-              </ul>
             )}
+            <OrderShipments
+              orderId={order.id}
+              canCreate={canCreateShipment(order)}
+              estimatedGrams={await estimateOrderWeight(db, order.id)}
+              shipments={order.shipments.map((s) => ({
+                id: s.id,
+                carrier: s.carrier,
+                method: s.method,
+                state: s.state,
+                weightGrams: s.weightGrams,
+                status: s.status,
+                trackingNumber: s.trackingNumber,
+                trackingUrl: s.trackingUrl,
+                lastError: s.lastError,
+                hasLabel: s.sendcloudParcelId !== null,
+                shippedAt: s.shippedAt && dateTime.format(s.shippedAt),
+                deliveredAt: s.deliveredAt && dateTime.format(s.deliveredAt),
+              }))}
+            />
           </section>
 
           <section>
@@ -278,9 +277,12 @@ async function OrderDetail({ searchParams }: { searchParams: SearchParams }) {
                     <div className="tabular-nums text-[12px] text-muted-ink">
                       {dateTime.format(e.createdAt)} · {actorLabel(e.actorId, actorNames)}
                     </div>
-                    <div>
-                      {statusLabel(e.from)} → <strong>{statusLabel(e.to)}</strong>
-                    </div>
+                    {/* Même état des deux côtés : un événement (colis, alerte), pas un passage. */}
+                    {e.from !== e.to && (
+                      <div>
+                        {statusLabel(e.from)} → <strong>{statusLabel(e.to)}</strong>
+                      </div>
+                    )}
                     {e.note && <div className="text-body">{e.note}</div>}
                   </li>
                 ))}

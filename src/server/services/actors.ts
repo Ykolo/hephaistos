@@ -9,6 +9,7 @@ import { LEGACY_LOCAL_ACTOR_ID } from "../admin-guard";
 
 const SYSTEM_ACTORS: Record<string, string> = {
   "@stripe": "Stripe",
+  "@sendcloud": "Sendcloud",
   "@client": "Client",
   "@systeme": "Automatique",
   [LEGACY_LOCAL_ACTOR_ID]: "Admin (local, avant les comptes)",

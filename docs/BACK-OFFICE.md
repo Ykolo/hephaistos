@@ -250,6 +250,23 @@ pourquoi.
   **Aucun prix dessus** : elle finit souvent dans le colis, et un cadeau ne doit
   pas arriver avec sa facture.
 
+### L'étiquette d'expédition
+
+Sur la fiche d'une commande payée, section **Expéditions** : vérifie le poids
+(calculé, à corriger si tu as pesé le carton), puis **Créer l'étiquette**. Le
+numéro de suivi s'affiche, et **Étiquette PDF** ouvre la feuille à imprimer.
+
+- **En attente de Sendcloud** — leur service n'a pas répondu. Rien n'est perdu :
+  la demande repart chaque matin, ou tout de suite avec **Relancer**. Tu
+  n'auras pas deux étiquettes.
+- **Étiquette refusée** — le motif est écrit sur le colis (adresse, poids…).
+  Corrige, puis relance.
+- **Annuler** — tant que le colis n'est pas parti. Annuler la *commande*
+  n'annule pas l'étiquette : il faut le faire ici.
+
+Créer une étiquette **ne passe pas** la commande en « expédiée » : c'est
+toujours toi qui le fais, à droite.
+
 ### Les étapes d'une commande
 
 ```
@@ -367,7 +384,9 @@ directeur de la publication, contact, hébergeur.
   Cartes Bancaires).
 - **Les mails** — le moteur sait *quel* mail envoyer, mais rien n'est encore
   expédié.
-- **L'expédition** — étiquettes, numéros de suivi, choix du point relais.
+- **L'expédition** — les étiquettes sont prêtes mais **simulées** tant que le
+  compte Sendcloud n'est pas branché ; le choix du point relais et
+  l'impression groupée arrivent ensuite.
 - **Le tableau de bord** — ventes, alertes de stock, commandes à expédier.
 - Les **factures PDF**, les **exports comptables**.
 

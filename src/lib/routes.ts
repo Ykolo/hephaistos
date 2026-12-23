@@ -40,6 +40,8 @@ export const adminRoutes = {
   auditLog: "/admin/journal",
   orders: "/admin/commandes",
   order: (number: string) => `/admin/commandes/fiche?numero=${encodeURIComponent(number)}`,
+  /** PDF, relayé par le serveur : Sendcloud exige nos clés pour le servir. */
+  shippingLabel: (shipmentId: string) => `/api/etiquettes/${encodeURIComponent(shipmentId)}`,
   packingSlip: (number: string) =>
     `/admin/commandes/preparation?numero=${encodeURIComponent(number)}`,
 } as const;

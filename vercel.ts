@@ -67,6 +67,9 @@ export const config: VercelConfig = {
     // Purge des inscriptions newsletter jamais confirmées (HEP-67). Quotidien,
     // comme l'autre : c'est la seule cadence que le plan Hobby accepte.
     { path: "/api/cron/newsletter", schedule: "30 4 * * *" },
+    // Étiquettes restées sans réponse de Sendcloud (HEP-69). Filet quotidien :
+    // la fiche commande permet de relancer tout de suite.
+    { path: "/api/cron/shipments", schedule: "0 5 * * *" },
   ],
 
   headers: [

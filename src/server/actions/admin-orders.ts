@@ -3,13 +3,17 @@
 import {
   cancelOrderSchema,
   changeOrderStatusSchema,
+  createShipmentSchema,
   orderNoteSchema,
+  shipmentIdSchema,
 } from "@/lib/validation/admin-order";
 import { action } from "../action";
 import { db } from "../db";
 import { requireAdminAction } from "../admin-guard";
 import { recordAdminWrite } from "../audit";
+import { shippingGateway } from "../sendcloud";
 import { cancelOrder, setInternalNote, transitionOrder } from "../services/orders";
+import { cancelShipment, createShipment, retryShipment } from "../services/shipments";
 
 /**
  * Écritures sur une commande depuis l'administration (HEP-56).
@@ -84,4 +88,35 @@ export const cancelOrderFromAdmin = action(
     return { restocked: result.restocked.length };
   },
   { name: "admin.order.cancel" },
+);
+
+// --- Colis (HEP-69) ----------------------------------------------------------
+// Pas de transaction ouverte ici : elle resterait ouverte pendant l'appel à
+// Sendcloud. Le service ouvre les siennes, avant et après.
+
+export const createOrderShipment = action(
+  createShipmentSchema,
+  async ({ orderId, weightGrams }) => {
+    const { id: actorId } = await currentAdmin();
+    return createShipment(db, shippingGateway(), { orderId, weightGrams, actorId });
+  },
+  { name: "admin.shipment.create" },
+);
+
+export const retryOrderShipment = action(
+  shipmentIdSchema,
+  async ({ shipmentId }) => {
+    const { id: actorId } = await currentAdmin();
+    return retryShipment(db, shippingGateway(), { shipmentId, actorId });
+  },
+  { name: "admin.shipment.retry" },
+);
+
+export const cancelOrderShipment = action(
+  shipmentIdSchema,
+  async ({ shipmentId }) => {
+    const { id: actorId } = await currentAdmin();
+    return cancelShipment(db, shippingGateway(), { shipmentId, actorId });
+  },
+  { name: "admin.shipment.cancel" },
 );
