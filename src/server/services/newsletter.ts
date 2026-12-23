@@ -26,7 +26,8 @@ export const PENDING_RETENTION_DAYS = 30;
  */
 export const RESEND_COOLDOWN_MINUTES = 10;
 
-export const NEWSLETTER_SOURCES = ["band", "hero", "produit", "menu", "checkout"] as const;
+// `compte` : depuis l'espace client (HEP-64), adresse déjà prouvée par la session.
+export const NEWSLETTER_SOURCES = ["band", "hero", "produit", "menu", "checkout", "compte"] as const;
 export type NewsletterSource = (typeof NEWSLETTER_SOURCES)[number];
 
 /** 32 octets, comme le jeton de suivi des commandes : hors de portée d'une énumération. */
