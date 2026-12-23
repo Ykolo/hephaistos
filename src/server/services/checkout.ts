@@ -1,12 +1,13 @@
 import type Stripe from "stripe";
 import type { PrismaClient } from "@/generated/prisma/client";
 import { SHIPPING_METHOD_LABELS } from "@/lib/shipping";
+import type { PickupPoint } from "@/lib/pickup-point";
 import type { Address } from "@/lib/validation/address";
 import { ActionError } from "../errors";
 import { prepareCartForCheckout } from "./cart";
 import type { ConsentSnapshot } from "./consent";
 import type { OrderAttribution } from "@/lib/tracking/attribution";
-import { cartIdempotencyKey, placeOrder } from "./orders";
+import { cartIdempotencyKey, placeOrder, updatePendingDelivery } from "./orders";
 
 /**
  * Session Stripe Checkout (HEP-58) — le moment où le panier devient une
@@ -200,6 +201,8 @@ export type StartCheckoutInput = {
   email: string;
   shippingAddress: Address;
   billingAddress?: Address;
+  /** Relais choisi, déjà relu chez Sendcloud. Exigé si le panier est en point relais. */
+  pickupPoint?: PickupPoint;
   userId?: string;
   consent?: ConsentSnapshot;
   attribution?: OrderAttribution;
@@ -254,6 +257,9 @@ export async function startCheckout(
 
   const idempotencyKey = await cartIdempotencyKey(db, input.cartToken);
   const placed = await placeOrder(db, { ...input, idempotencyKey });
+  // Revenu de Stripe pour corriger son adresse ou changer de relais : le panier
+  // n'a pas bougé, c'est la même commande, mais ses coordonnées sont à jour.
+  if (placed.replayed) await updatePendingDelivery(db, placed.id, input);
 
   const order = await db.order.findUniqueOrThrow({ where: { id: placed.id }, select: ORDER_SELECT });
   const urls = checkoutUrls(input.origin, order.publicToken);

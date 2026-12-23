@@ -51,6 +51,8 @@ export const RATE_LIMITS = {
   signUp: { limit: 5, windowSeconds: 60 * 60, by: "ip" },
   authEmail: { limit: 3, windowSeconds: 15 * 60, by: "account" },
   checkout: { limit: 10, windowSeconds: 10 * 60, by: "ip" },
+  // Points relais (HEP-71) : chaque recherche appelle Sendcloud.
+  pickup: { limit: 30, windowSeconds: 10 * 60, by: "ip" },
   cart: { limit: 60, windowSeconds: 60, by: "session" },
   // Saisie d'un code promo (HEP-75) : par IP, sinon un script essaie tout le
   // dictionnaire des codes plausibles (NOEL10, BIENVENUE15…) en une minute.

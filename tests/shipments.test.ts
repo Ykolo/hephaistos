@@ -141,6 +141,12 @@ describe("création", () => {
     });
     expect((await ship(gateway, id)).shipmentId).toBe(draft.id);
     expect(await read(draft.id)).toMatchObject({ state: "ANNOUNCED", pickupPointId: "123" });
+
+    // Étiquette annulée puis refaite : le relais du client est conservé.
+    await cancelShipment(testDb, gateway, { shipmentId: draft.id, actorId: ADMIN });
+    const again = await ship(gateway, id);
+    expect(again.shipmentId).not.toBe(draft.id);
+    expect(await read(again.shipmentId)).toMatchObject({ state: "ANNOUNCED", pickupPointId: "123" });
   });
 });
 

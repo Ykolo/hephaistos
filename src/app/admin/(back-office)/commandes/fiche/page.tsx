@@ -32,6 +32,7 @@ import { canCreateShipment, estimateOrderWeight } from "@/server/services/shipme
 import { ORDER_STATUS_LABEL, ORDER_STATUS_STYLE } from "@/lib/order-status";
 import { formatPrice } from "@/lib/format";
 import { preorderNotice } from "@/lib/dates";
+import { pickupLabel } from "@/lib/pickup-point";
 import { adminRoutes, routes } from "@/lib/routes";
 import { AddressBlock, sameAddress } from "@/components/admin/order-address";
 
@@ -445,6 +446,7 @@ async function OrderDetail({ searchParams }: { searchParams: SearchParams }) {
                 trackingNumber: s.trackingNumber,
                 trackingUrl: s.trackingUrl,
                 lastError: s.lastError,
+                pickupPoint: pickupLabel(s.pickupPointData),
                 hasLabel: s.sendcloudParcelId !== null,
                 shippedAt: s.shippedAt && dateTime.format(s.shippedAt),
                 deliveredAt: s.deliveredAt && dateTime.format(s.deliveredAt),

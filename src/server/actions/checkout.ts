@@ -1,6 +1,6 @@
 "use server";
 
-import { checkoutSchema } from "@/lib/validation/checkout";
+import { checkoutSchema, pickupSearchSchema } from "@/lib/validation/checkout";
 import { action } from "../action";
 import { getSession } from "../auth-guards";
 import { readCartToken } from "../cart-session";
@@ -10,10 +10,19 @@ import { db } from "../db";
 import { ActionError } from "../errors";
 import { captureError } from "../observability";
 import { RATE_LIMITS } from "../ratelimit";
+import { pickupPointGateway } from "../sendcloud";
 import { startCheckout } from "../services/checkout";
+import { resolvePickupPoint, searchPickupPoints } from "../services/pickup-points";
 import { siteOrigin } from "../site-url";
 import { isStripeConfigured, stripeGateway } from "../stripe";
 import { fakeStripeEnabled, fakeStripeGateway } from "../stripe-fake";
+
+/** Points relais autour d'un code postal (HEP-71). Les clés Sendcloud restent ici. */
+export const findPickupPoints = action(
+  pickupSearchSchema,
+  ({ postalCode }) => searchPickupPoints(pickupPointGateway(), postalCode),
+  { name: "checkout.pickup", rateLimit: RATE_LIMITS.pickup },
+);
 
 /**
  * Passage au paiement (HEP-58), derrière `POST /api/checkout`.
@@ -41,6 +50,10 @@ export const beginCheckout = action(
     // Client connecté : la commande va sur son compte, à son adresse de compte.
     const session = await getSession();
 
+    const pickupPoint = input.pickupPointId
+      ? await resolvePickupPoint(pickupPointGateway(), input.pickupPointId)
+      : undefined;
+
     try {
       const consent = await currentConsent(db);
       return await startCheckout(db, fake ? fakeStripeGateway : stripeGateway, {
@@ -48,6 +61,7 @@ export const beginCheckout = action(
         email: session?.user.email ?? input.email,
         userId: session?.user.id,
         shippingAddress: input.shippingAddress,
+        pickupPoint,
         consent,
         // `_fbp`, `_fbc`, `_ga` recopiés sur la commande (HEP-95, HEP-96).
         attribution: await currentAttribution(consent),

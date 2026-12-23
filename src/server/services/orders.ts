@@ -12,6 +12,7 @@ import { sellingPrices } from "./promotions";
 import type { ConsentSnapshot } from "./consent";
 import type { OrderAttribution } from "@/lib/tracking/attribution";
 import { refreshCustomer } from "./customers";
+import type { PickupPoint } from "@/lib/pickup-point";
 import type { Address } from "@/lib/validation/address";
 import { STATS_CHANGING_STATUSES } from "@/lib/customers";
 
@@ -38,6 +39,14 @@ import { STATS_CHANGING_STATUSES } from "@/lib/customers";
  */
 const PUBLIC_TOKEN_BYTES = 32;
 
+export type DeliveryDetails = {
+  shippingAddress: Address;
+  billingAddress?: Address;
+  pickupPoint?: PickupPoint;
+};
+
+const PICKUP_REQUIRED = "Choisissez un point relais pour continuer.";
+
 export type CreateOrderInput = {
   /** Panier serveur d'origine (HEP-46). Ses lignes sont figées ici. */
   cartToken: string;
@@ -45,6 +54,8 @@ export type CreateOrderInput = {
   shippingAddress: Address;
   /** Absente = identique à l'adresse de livraison, cas de très loin le plus fréquent. */
   billingAddress?: Address;
+  /** Relais choisi (HEP-71). Ignoré si le panier est livré à domicile. */
+  pickupPoint?: PickupPoint;
   /**
    * Clé d'idempotence produite au rendu du panier (HEP-54).
    *
@@ -188,6 +199,11 @@ export async function createOrder(
     lines: cart.items.map((i) => ({ qty: i.qty, weightGrams: i.product.weightGrams })),
   });
 
+  const pickup = shipping.method === "PICKUP_POINT";
+  if (pickup && !input.pickupPoint) {
+    throw new ActionError("VALIDATION", PICKUP_REQUIRED, { pickupPointId: PICKUP_REQUIRED });
+  }
+
   const totals = computeTotals({
     lines,
     discount,
@@ -258,6 +274,21 @@ export async function createOrder(
       preorderShipsAt,
 
       items: { create: items },
+      // Colis en brouillon, qui porte le relais **avant** le paiement (HEP-71).
+      // L'étiquette le reprendra (`createShipment`).
+      ...(pickup && input.pickupPoint
+        ? {
+            shipments: {
+              create: {
+                state: "DRAFT",
+                carrier: shipping.carrier,
+                method: shipping.method,
+                pickupPointId: input.pickupPoint.id,
+                pickupPointData: input.pickupPoint,
+              },
+            },
+          }
+        : {}),
     },
     select: { id: true, number: true, publicToken: true },
   });
@@ -276,6 +307,31 @@ export async function createOrder(
   });
 
   return { ...order, totals };
+}
+
+/**
+ * Met à jour où livrer une commande **pas encore payée** (HEP-71).
+ *
+ * Les montants n'en dépendent pas : changer de mode de livraison modifie le
+ * panier, donc donne une autre commande. Une fois payée, plus rien ne bouge
+ * d'ici — la condition est dans l'écriture, le webhook peut passer au même
+ * instant.
+ */
+export async function updatePendingDelivery(db: PrismaClient, orderId: string, details: DeliveryDetails): Promise<void> {
+  await db.$transaction(async (tx) => {
+    const { count } = await tx.order.updateMany({
+      where: { id: orderId, status: "PENDING" },
+      data: {
+        shippingAddress: details.shippingAddress,
+        billingAddress: details.billingAddress ?? details.shippingAddress,
+      },
+    });
+    if (count === 0 || !details.pickupPoint) return;
+    await tx.shipment.updateMany({
+      where: { orderId, state: "DRAFT" },
+      data: { pickupPointId: details.pickupPoint.id, pickupPointData: details.pickupPoint },
+    });
+  });
 }
 
 /**
@@ -308,6 +364,12 @@ export async function findOrderByPublicToken(tx: Tx, token: string) {
       currency: true,
       shippingAddress: true,
       invoice: { select: { number: true } },
+      shipments: {
+        where: { pickupPointId: { not: null } },
+        orderBy: { createdAt: "desc" },
+        take: 1,
+        select: { pickupPointData: true },
+      },
       items: {
         select: {
           nameSnapshot: true,
