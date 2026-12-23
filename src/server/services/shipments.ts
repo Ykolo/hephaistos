@@ -182,7 +182,10 @@ export async function createShipment(
         status: true,
         shippingMethod: true,
         shippingCarrier: true,
-        shipments: { select: { id: true, state: true } },
+        shipments: {
+          orderBy: { createdAt: "asc" },
+          select: { id: true, state: true, pickupPointId: true, pickupPointData: true },
+        },
       },
     });
     if (!order) throw new ActionError("NOT_FOUND", "Cette commande est introuvable.");
@@ -203,9 +206,16 @@ export async function createShipment(
     };
     // Le brouillon posé au tunnel porte le point relais choisi (HEP-71).
     const draft = order.shipments.find((s) => s.state === "DRAFT");
+    // Étiquette refaite après annulation : le brouillon est consommé, le relais
+    // reste celui que le client a choisi.
+    const previous = draft ? undefined : order.shipments.findLast((s) => s.pickupPointId !== null);
+    const point = previous && {
+      pickupPointId: previous.pickupPointId,
+      pickupPointData: previous.pickupPointData ?? undefined,
+    };
     const shipment = draft
       ? await tx.shipment.update({ where: { id: draft.id }, data, select: { id: true } })
-      : await tx.shipment.create({ data: { ...data, orderId }, select: { id: true } });
+      : await tx.shipment.create({ data: { ...data, ...point, orderId }, select: { id: true } });
     await tx.auditLog.create({
       data: { actorId, entity: "Shipment", entityId: shipment.id, action: "create", diff: { orderId, weightGrams } },
     });

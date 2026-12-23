@@ -9,8 +9,8 @@ import { carrierLabel, optionPriceCents, SHIPPING_METHOD_LABELS } from "@/lib/sh
  * Mode de livraison et franco dans le panier (HEP-70).
  *
  * Le choix se fait **ici**, avant Stripe : le Checkout hébergé ne sait pas
- * afficher de sélecteur de point relais. Le point relais précis se choisira
- * à l'étape suivante (HEP-71).
+ * afficher de sélecteur de point relais. Le relais précis se choisit avec
+ * les coordonnées, sur `/panier` (`PickupPointPicker`, HEP-71).
  */
 export function CartShippingChoice({ cart }: { cart: CartView }) {
   const choose = useChooseShipping();
@@ -60,7 +60,7 @@ export function CartShippingChoice({ cart }: { cart: CartView }) {
                 <span className="block text-[13px]">{SHIPPING_METHOD_LABELS[option.method]}</span>
                 <span className="block text-[11.5px] text-muted-ink">
                   {carrierLabel(option.carrier)}
-                  {option.method === "PICKUP_POINT" ? " — point choisi à l'étape suivante" : ""}
+                  {option.method === "PICKUP_POINT" ? " — relais à choisir avec vos coordonnées" : ""}
                 </span>
               </span>
               <span className="shrink-0 text-[13px] tabular-nums">

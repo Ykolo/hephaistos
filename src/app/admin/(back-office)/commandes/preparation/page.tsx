@@ -7,6 +7,7 @@ import { getAdminOrder } from "@/server/services/admin-orders";
 import { AddressBlock } from "@/components/admin/order-address";
 import { PrintButton } from "@/components/admin/order-actions";
 import { preorderNotice } from "@/lib/dates";
+import { pickupLabel } from "@/lib/pickup-point";
 import { adminRoutes } from "@/lib/routes";
 
 type SearchParams = Promise<{ numero?: string | string[] }>;
@@ -35,6 +36,7 @@ async function PackingSlip({ searchParams }: { searchParams: SearchParams }) {
   const order = typeof numero === "string" ? await getAdminOrder(db, numero.trim()) : null;
   if (!order) notFound();
 
+  const pickup = order.shipments.map((s) => pickupLabel(s.pickupPointData)).findLast(Boolean);
   const units = order.items.reduce((n, item) => n + item.qty, 0);
 
   return (
@@ -64,6 +66,12 @@ async function PackingSlip({ searchParams }: { searchParams: SearchParams }) {
             Livrer à
           </div>
           <AddressBlock value={order.shippingAddress} />
+          {pickup && (
+            <p className="m-0 mt-2 max-w-[260px] text-[13px]">
+              <strong className="block">En point relais :</strong>
+              {pickup}
+            </p>
+          )}
         </div>
       </header>
 

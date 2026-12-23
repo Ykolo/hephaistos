@@ -4,6 +4,7 @@ import Link from "next/link";
 import { connection } from "next/server";
 import { routes } from "@/lib/routes";
 import { formatPrice } from "@/lib/format";
+import { pickupAddress, readPickupPoint } from "@/lib/pickup-point";
 import { db } from "@/server/db";
 import { findOrderByPublicToken } from "@/server/services/orders";
 import { OrderPendingRefresh } from "@/components/order-pending-refresh";
@@ -54,6 +55,7 @@ async function Confirmation({ searchParams }: { searchParams: SearchParams }) {
     );
   }
 
+  const pickupPoint = readPickupPoint(order.shipments[0]?.pickupPointData);
   const paid = order.status !== "PENDING" && order.status !== "CANCELED";
 
   return (
@@ -94,6 +96,14 @@ async function Confirmation({ searchParams }: { searchParams: SearchParams }) {
           <span className="tabular-nums">{formatPrice(order.totalCents)}</span>
         </li>
       </ul>
+
+      {pickupPoint && (
+        <div className="mb-8 text-left text-[13px] leading-[1.6]">
+          <p className="m-0 mb-1 text-[11px] uppercase tracking-[.14em] text-muted-ink">Votre point relais</p>
+          <strong className="block font-semibold">{pickupPoint.name}</strong>
+          {pickupAddress(pickupPoint)}
+        </div>
+      )}
 
       <Link href={routes.shop} className="text-[12px] underline underline-offset-4">
         Continuer sur la boutique

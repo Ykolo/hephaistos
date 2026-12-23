@@ -1,5 +1,6 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
+import { pickupPointSchema, WEEKDAYS, type PickupPoint, type PickupPointResult } from "@/lib/pickup-point";
 
 /**
  * Client Sendcloud, API v3 (HEP-69) : annoncer un colis, lire son étiquette,
@@ -14,6 +15,10 @@ import { z } from "zod";
 const API = "https://panel.sendcloud.sc/api/v3";
 const TIMEOUT_MS = 15_000;
 const RETRY_DELAY_MS = 500;
+/** Points relais : un client attend devant l'écran, une seule tentative. */
+const PICKUP_TIMEOUT_MS = 6_000;
+/** Assez pour choisir, assez peu pour tenir sur la carte. */
+const PICKUP_RESULTS = 8;
 
 export const TEST_OPTION_CODE = "sendcloud:letter";
 
@@ -158,7 +163,11 @@ export function parseAnnouncement(body: unknown): AnnouncedParcel {
   };
 }
 
-async function request(path: string, init: RequestInit = {}): Promise<Response> {
+async function request(
+  path: string,
+  init: RequestInit = {},
+  { attempts, timeoutMs } = { attempts: 2, timeoutMs: TIMEOUT_MS },
+): Promise<Response> {
   const credentials = `${process.env.SENDCLOUD_PUBLIC_KEY}:${process.env.SENDCLOUD_SECRET_KEY}`;
   for (let attempt = 1; ; attempt++) {
     let failure: string;
@@ -166,14 +175,14 @@ async function request(path: string, init: RequestInit = {}): Promise<Response> 
       const response = await fetch(`${API}${path}`, {
         ...init,
         headers: { ...init.headers, Authorization: `Basic ${Buffer.from(credentials).toString("base64")}` },
-        signal: AbortSignal.timeout(TIMEOUT_MS),
+        signal: AbortSignal.timeout(timeoutMs),
       });
       if (response.status !== 429 && response.status < 500) return response;
       failure = `HTTP ${response.status}`;
     } catch (error) {
       failure = error instanceof Error && error.name === "TimeoutError" ? "délai dépassé" : "injoignable";
     }
-    if (attempt === 2) throw new SendcloudError("unavailable", `Sendcloud indisponible (${failure}).`);
+    if (attempt >= attempts) throw new SendcloudError("unavailable", `Sendcloud indisponible (${failure}).`);
     await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS));
   }
 }
@@ -208,6 +217,148 @@ const sendcloudGateway: ShippingGateway = {
     const response = await request(`/shipments/${encodeURIComponent(shipmentId)}/cancel`, { method: "POST" });
     if (!response.ok) throw await rejection(response);
     return response.status === 202 ? "queued" : "canceled";
+  },
+};
+
+// --- Points relais (HEP-71) --------------------------------------------------
+
+export type PickupPointGateway = {
+  /** Les plus proches d'abord. Liste vide : aucun, ou code postal inconnu. */
+  search(postalCode: string): Promise<PickupPointResult[]>;
+  /** `null` : le point n'existe plus. */
+  find(id: string): Promise<PickupPoint | null>;
+  isAvailable(id: string): Promise<boolean>;
+};
+
+const timeSlots = z.array(z.object({ start_time: z.string(), end_time: z.string() })).nullish();
+
+const servicePointSchema = z.object({
+  id: z.union([z.number(), z.string()]).transform(String),
+  name: z.string(),
+  address: z.object({
+    street: z.string().nullish(),
+    house_number: z.string().nullish(),
+    postal_code: z.string(),
+    city: z.string(),
+    country_code: z.string(),
+  }),
+  position: z.object({ latitude: z.number(), longitude: z.number() }),
+  opening_times: z
+    .object({
+      monday: timeSlots,
+      tuesday: timeSlots,
+      wednesday: timeSlots,
+      thursday: timeSlots,
+      friday: timeSlots,
+      saturday: timeSlots,
+      sunday: timeSlots,
+    })
+    .nullish(),
+  is_expired: z.boolean().nullish(),
+  requirements: z.object({ post_number: z.string().nullish() }).nullish(),
+  distance: z.number().nullish(),
+});
+
+/** `null` pour un point inutilisable : périmé, hors de France, ou réservé aux abonnés. */
+export function parseServicePoint(raw: unknown): PickupPointResult | null {
+  const parsed = servicePointSchema.safeParse(raw);
+  if (!parsed.success) return null;
+  const { id, name, address, position, opening_times: times, distance } = parsed.data;
+  if (parsed.data.is_expired || address.country_code !== "FR") return null;
+  if (parsed.data.requirements?.post_number === "required") return null;
+
+  const days = times
+    ? [times.monday, times.tuesday, times.wednesday, times.thursday, times.friday, times.saturday, times.sunday]
+    : [];
+  return {
+    id,
+    name,
+    street: [address.house_number, address.street].filter(Boolean).join(" "),
+    postalCode: address.postal_code,
+    city: address.city,
+    latitude: position.latitude,
+    longitude: position.longitude,
+    // Tout fermé, c'est un horaire non renseigné plutôt qu'un relais jamais ouvert.
+    hours: days.some((slots) => slots?.length)
+      ? days.map((slots, i) => {
+          const open = slots?.length ? slots.map((s) => `${s.start_time}–${s.end_time}`).join(", ") : "fermé";
+          return `${WEEKDAYS[i]} : ${open}`;
+        })
+      : [],
+    distanceMeters: distance ?? null,
+  };
+}
+
+const pickupRequest = (path: string, init?: RequestInit) =>
+  request(path, init, { attempts: 1, timeoutMs: PICKUP_TIMEOUT_MS });
+
+const sendcloudPickupPoints: PickupPointGateway = {
+  async search(postalCode) {
+    const query = new URLSearchParams({
+      country_code: "FR",
+      carrier_code: "mondial_relay",
+      address_postal_code: postalCode,
+      limit: String(PICKUP_RESULTS),
+    });
+    const response = await pickupRequest(`/service-points?${query}`);
+    if (!response.ok) throw await rejection(response);
+    const body = z
+      .object({ data: z.object({ results: z.array(z.unknown()) }) })
+      .safeParse(await response.json().catch(() => null));
+    if (!body.success) throw new SendcloudError("unavailable", "Réponse de Sendcloud illisible.");
+    return body.data.data.results.flatMap((raw) => parseServicePoint(raw) ?? []);
+  },
+  async find(id) {
+    const response = await pickupRequest(`/service-points/${encodeURIComponent(id)}`);
+    if (response.status === 404) return null;
+    if (!response.ok) throw await rejection(response);
+    const body = z.object({ data: z.unknown() }).safeParse(await response.json().catch(() => null));
+    if (!body.success) throw new SendcloudError("unavailable", "Réponse de Sendcloud illisible.");
+    return withoutDistance(parseServicePoint(body.data.data));
+  },
+  async isAvailable(id) {
+    const response = await pickupRequest(`/service-points/${encodeURIComponent(id)}/check-availability`, {
+      method: "POST",
+    });
+    if (!response.ok) throw await rejection(response);
+    const body = z.object({ data: z.object({ is_available: z.boolean() }) }).safeParse(await response.json());
+    return body.success ? body.data.data.is_available : true;
+  },
+};
+
+/** La distance dépend de la recherche : elle n'a pas sa place sur la commande. */
+function withoutDistance(point: PickupPointResult | null): PickupPoint | null {
+  return point && pickupPointSchema.parse(point);
+}
+
+/** Sans clés, en local : cinq relais fictifs, toujours les mêmes, au centre de Paris. */
+const SIMULATED_POINTS: PickupPointResult[] = [
+  ["Tabac simulé", "4 rue de Rivoli", 48.8556, 2.3601, 260],
+  ["Épicerie simulée", "18 rue des Archives", 48.8585, 2.3553, 410],
+  ["Pressing simulé", "9 rue Saint-Antoine", 48.8534, 2.3662, 720],
+  ["Librairie simulée", "31 rue de Turenne", 48.8571, 2.3645, 930],
+  ["Fleuriste simulé", "2 quai de la Tournelle", 48.8501, 2.3546, 1240],
+].map(([name, street, latitude, longitude, distanceMeters], i) => ({
+  id: String(9001 + i),
+  name: name as string,
+  street: street as string,
+  postalCode: "75004",
+  city: "Paris",
+  latitude: latitude as number,
+  longitude: longitude as number,
+  hours: WEEKDAYS.map((day, d) => `${day} : ${d === 6 ? "fermé" : "09:00–12:30, 14:00–19:00"}`),
+  distanceMeters: distanceMeters as number,
+}));
+
+const simulatedPickupPoints: PickupPointGateway = {
+  async search() {
+    return SIMULATED_POINTS;
+  },
+  async find(id) {
+    return withoutDistance(SIMULATED_POINTS.find((p) => p.id === id) ?? null);
+  },
+  async isAvailable() {
+    return true;
   },
 };
 
@@ -262,4 +413,10 @@ export function shippingGateway(): ShippingGateway {
   if (isSendcloudConfigured()) return sendcloudGateway;
   if (process.env.NODE_ENV !== "production") return simulatedGateway;
   return { announce: unconfigured, label: unconfigured, cancel: unconfigured };
+}
+
+export function pickupPointGateway(): PickupPointGateway {
+  if (isSendcloudConfigured()) return sendcloudPickupPoints;
+  if (process.env.NODE_ENV !== "production") return simulatedPickupPoints;
+  return { search: unconfigured, find: unconfigured, isAvailable: unconfigured };
 }

@@ -264,6 +264,10 @@ numéro de suivi s'affiche, et **Étiquette PDF** ouvre la feuille à imprimer.
 - **Annuler** — tant que le colis n'est pas parti. Annuler la *commande*
   n'annule pas l'étiquette : il faut le faire ici.
 
+Pour une livraison en **point relais**, le relais choisi par le client est
+affiché sur le colis et sur le bon de préparation. Il part tout seul sur
+l'étiquette : tu n'as rien à recopier.
+
 Créer une étiquette **ne passe pas** la commande en « expédiée » : c'est
 toujours toi qui le fais, à droite.
 
@@ -385,8 +389,7 @@ directeur de la publication, contact, hébergeur.
 - **Les mails** — le moteur sait *quel* mail envoyer, mais rien n'est encore
   expédié.
 - **L'expédition** — les étiquettes sont prêtes mais **simulées** tant que le
-  compte Sendcloud n'est pas branché ; le choix du point relais et
-  l'impression groupée arrivent ensuite.
+  compte Sendcloud n'est pas branché ; l'impression groupée arrive ensuite.
 - **Le tableau de bord** — ventes, alertes de stock, commandes à expédier.
 - Les **factures PDF**, les **exports comptables**.
 
