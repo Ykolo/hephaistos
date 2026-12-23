@@ -9,6 +9,9 @@ export const routes = {
   contact: "/contact",
   newsletter: "/newsletter",
   legal: "/legal",
+  /** PDF d'une facture (HEP-61). `token` : jeton public de la commande, pour l'achat sans compte. */
+  invoice: (number: string, token?: string) =>
+    `/api/factures/${encodeURIComponent(number)}${token ? `?token=${encodeURIComponent(token)}` : ""}`,
 } as const;
 
 /**

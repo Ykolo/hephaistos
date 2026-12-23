@@ -368,6 +368,31 @@ remettre.
 | 3. Commande perdue | Le webhook seul confirme ; la page de retour ne fait que lire | — (structurel) | « le navigateur se ferme » |
 | 3. Rejeu | `StripeEvent` inséré dans la transaction (`ON CONFLICT DO NOTHING`) | `skipDuplicates` | « rejoué trois fois, dont deux en même temps » |
 
+## La facture (HEP-61)
+
+Le numéro est tiré **dans la transaction du webhook**, au paiement et jamais
+avant, par `next_invoice_number(année)` : un compteur en table, pas une
+`SEQUENCE` — un rollback rend le numéro, la série reste continue et sans trou
+(`tests/invoice-db.test.ts` : 100 émissions parallèles, 100 numéros
+consécutifs). Au même instant, le vendeur est photographié dans
+`Invoice.seller` : changer le siège dans `/admin/reglages` ne réécrit pas une
+facture émise.
+
+Le PDF n'est pas stocké : `GET /api/factures/FA-2026-000001` le régénère à
+chaque téléchargement depuis ces données figées (`buildInvoiceDocument` dans
+`src/lib/invoice.ts` décide du contenu, `src/server/invoice-pdf.ts` le met en
+page). Une somme de lignes qui ne retombe pas sur le total payé fait échouer
+le rendu plutôt que produire une facture fausse. Accès : l'admin, le client
+connecté propriétaire, ou le jeton public de la commande (`?token=`, celui du
+lien de confirmation) ; tout autre cas reçoit la même 404 qu'un numéro
+inconnu. Liens dans `/compte`, la page de confirmation et la fiche commande
+admin.
+
+Mentions : raison sociale, forme et capital, siège, SIRET, TVA
+intracommunautaire, RCS, client, date, numéro, lignes, TVA ventilée par taux,
+totaux HT et TTC. Une mention absente des réglages s'imprime « à compléter »,
+jamais inventée — à faire relire par le comptable avant la mise en ligne.
+
 ## Ce qui n'est pas encore là
 
 Le tunnel (HEP-58) est branché : `POST /api/checkout` → `startCheckout`
@@ -392,8 +417,8 @@ débité. `checkout.session.expired` annule la commande et libère sa clé
 d'idempotence. Mails et alertes partent **après** la réponse à Stripe.
 
 Restent le compte Stripe (HEP-57), les remboursements et contestations
-(HEP-60 — une contestation déclenche déjà une alerte), la facture PDF
-(HEP-61) et les gabarits de mail (HEP-66).
+(HEP-60 — une contestation déclenche déjà une alerte ; l'avoir viendra avec
+eux) et les gabarits de mail (HEP-66).
 
 L'envoi réel des mails vient avec HEP-66 ; aujourd'hui le moteur nomme les
 gabarits sans les envoyer. Le moteur de codes promo est HEP-75 : `computeTotals`

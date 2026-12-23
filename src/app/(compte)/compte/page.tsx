@@ -94,6 +94,17 @@ async function AccountContent({ searchParams }: { searchParams: SearchParams }) 
               <span className="text-muted-ink">{dateFmt.format(order.createdAt)}</span>
               <span>{STATUS[order.status] ?? order.status}</span>
               <span className="tabular-nums">{formatPrice(order.totalCents)}</span>
+              {order.invoice && (
+                // Route API : un <a>, pas un <Link> — il n'y a rien à précharger.
+                <a
+                  href={routes.invoice(order.invoice.number)}
+                  target="_blank"
+                  rel="noopener"
+                  className="basis-full text-[12px] underline underline-offset-4"
+                >
+                  Facture {order.invoice.number} (PDF)
+                </a>
+              )}
             </li>
           ))}
         </ul>

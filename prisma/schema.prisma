@@ -368,6 +368,10 @@ model Invoice {
   orderId    String   @unique
   number     String   @unique // FA-2026-000001
   blobUrl    String?
+  /// Vendeur figé à l’émission (HEP-61) : raison sociale, siège, SIRET, TVA.
+  /// Changer les réglages entreprise ne réécrit pas une facture émise. Null
+  /// pour les factures antérieures : le PDF lit alors les réglages du jour.
+  seller     Json?
   totalCents Int
   vatCents   Int
   issuedAt   DateTime @default(now())

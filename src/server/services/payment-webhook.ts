@@ -3,6 +3,8 @@ import type { PrismaClient } from "@/generated/prisma/client";
 import type { Tx } from "../db";
 import { ActionError } from "../errors";
 import { removeOrderedItems } from "./cart";
+import { readCompanySettings } from "./company";
+import { sellerSnapshot } from "@/lib/invoice";
 import { redeemDiscount } from "./discounts";
 import { cancelOrder, transitionOrder } from "./orders";
 import { decrementStock, expandToStockLines, oversellStock } from "./stock";
@@ -259,14 +261,21 @@ async function confirmPayment(tx: Tx, session: Stripe.Checkout.Session): Promise
 
   // --- Facture -----------------------------------------------------------------
   // Numéro tiré dans cette transaction : un rollback le rend, la série reste
-  // continue (obligation française). Le PDF arrive avec HEP-61.
+  // continue (obligation française). Le vendeur est photographié au même
+  // instant (HEP-61) : la facture ne bougera plus si les réglages changent.
   const rows = await tx.$queryRaw<{ next_invoice_number: string }[]>`
     SELECT next_invoice_number(${new Date().getFullYear()}::int)
   `;
   const invoiceNumber = rows[0]?.next_invoice_number;
   if (!invoiceNumber) throw new Error("next_invoice_number n'a rien renvoyé — migration manquante ?");
   await tx.invoice.create({
-    data: { orderId: order.id, number: invoiceNumber, totalCents: order.totalCents, vatCents: order.taxCents },
+    data: {
+      orderId: order.id,
+      number: invoiceNumber,
+      totalCents: order.totalCents,
+      vatCents: order.taxCents,
+      seller: sellerSnapshot(await readCompanySettings(tx)),
+    },
   });
 
   // --- Panier --------------------------------------------------------------------

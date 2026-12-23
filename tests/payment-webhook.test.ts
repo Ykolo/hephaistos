@@ -4,6 +4,7 @@ import type Stripe from "stripe";
 import { addItem } from "@/server/services/cart";
 import { startCheckout, type CheckoutGateway, type CheckoutSessionRef } from "@/server/services/checkout";
 import { handleStripeEvent } from "@/server/services/payment-webhook";
+import { findInvoiceForDownload } from "@/server/services/invoices";
 import type { Address } from "@/lib/validation/address";
 import {
   chooseTestShipping,
@@ -120,6 +121,11 @@ describe("checkout.session.completed", () => {
     expect(paid.stripePaymentIntentId).toBe("pi_test_123");
     expect(paid.invoice?.number).toMatch(/^FA-\d{4}-\d{6}$/);
     expect(paid.invoice?.totalCents).toBe(order.totalCents);
+    // Vendeur figé à l'émission (HEP-61), et la facture se lit en PDF.
+    expect(paid.invoice?.seller).toMatchObject({ legalName: expect.any(String) });
+    const download = await findInvoiceForDownload(testDb, paid.invoice!.number);
+    expect(download?.document.totalInclTaxCents).toBe(order.totalCents);
+    expect(download?.owner.publicToken).toBe(paid.publicToken);
     expect((await testDb.product.findUniqueOrThrow({ where: { id: product.id } })).stock).toBe(8);
     expect(await testDb.cartItem.count({ where: { cartId: cart.id } })).toBe(0);
     expect(outcome.effects).toEqual([{ kind: "email", template: "commande-confirmee", orderId: order.id }]);

@@ -17,7 +17,7 @@ import {
 import { ORDER_STATUS_LABEL, ORDER_STATUS_STYLE } from "@/lib/order-status";
 import { formatPrice } from "@/lib/format";
 import { preorderNotice } from "@/lib/dates";
-import { adminRoutes } from "@/lib/routes";
+import { adminRoutes, routes } from "@/lib/routes";
 import { AddressBlock, sameAddress } from "@/components/admin/order-address";
 
 type SearchParams = Promise<{ numero?: string | string[] }>;
@@ -211,7 +211,15 @@ async function OrderDetail({ searchParams }: { searchParams: SearchParams }) {
             {order.invoice && (
               <p className="m-0 mt-2 text-[13px]">
                 Facture <span className="font-mono">{order.invoice.number}</span> du{" "}
-                {dateTime.format(order.invoice.issuedAt)}
+                {dateTime.format(order.invoice.issuedAt)} —{" "}
+                <a
+                  href={routes.invoice(order.invoice.number)}
+                  target="_blank"
+                  rel="noopener"
+                  className="underline underline-offset-4"
+                >
+                  PDF
+                </a>
               </p>
             )}
           </section>

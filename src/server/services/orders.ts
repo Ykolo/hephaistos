@@ -290,6 +290,7 @@ export async function findOrderByPublicToken(tx: Tx, token: string) {
       totalCents: true,
       currency: true,
       shippingAddress: true,
+      invoice: { select: { number: true } },
       items: {
         select: {
           nameSnapshot: true,

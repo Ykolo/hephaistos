@@ -37,6 +37,7 @@ export async function listAccountOrders(tx: Tx, userId: string) {
       createdAt: true,
       status: true,
       totalCents: true,
+      invoice: { select: { number: true } },
       _count: { select: { items: true } },
     },
   });

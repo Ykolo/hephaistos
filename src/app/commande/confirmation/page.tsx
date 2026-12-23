@@ -95,6 +95,19 @@ async function Confirmation({ searchParams }: { searchParams: SearchParams }) {
         </li>
       </ul>
 
+      {order.invoice && (
+        <p className="m-0 mb-6 text-[12px]">
+          <a
+            href={routes.invoice(order.invoice.number, token)}
+            target="_blank"
+            rel="noopener"
+            className="underline underline-offset-4"
+          >
+            Télécharger la facture {order.invoice.number} (PDF)
+          </a>
+        </p>
+      )}
+
       <Link href={routes.shop} className="text-[12px] underline underline-offset-4">
         Continuer sur la boutique
       </Link>
