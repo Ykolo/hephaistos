@@ -441,6 +441,8 @@ export type CartLine = {
    */
   productId: string;
   slug: string;
+  /** Référence publique : l'`item_id` de la mesure e-commerce (HEP-94). */
+  sku: string;
   name: string;
   qty: number;
   /** Prix unitaire **payé**, relu en base — promotion comprise (HEP-76). */
@@ -526,6 +528,7 @@ export async function getCartView(db: Tx, token: string): Promise<CartView> {
             select: {
               id: true,
               slug: true,
+              sku: true,
               name: true,
               priceCents: true,
               weightGrams: true,
@@ -583,6 +586,7 @@ export async function getCartView(db: Tx, token: string): Promise<CartView> {
     lines.push({
       productId: p.id,
       slug: p.slug,
+      sku: p.sku,
       name: p.name,
       qty: item.qty,
       unitPriceCents: pricingLines[index].unitPriceCents,

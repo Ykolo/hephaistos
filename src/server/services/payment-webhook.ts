@@ -34,7 +34,9 @@ export type WebhookEffect =
   /** Mail « remboursement effectué » au client, un par remboursement confirmé (HEP-60). */
   | { kind: "refund-email"; refundId: string }
   /** Mail d'alerte à la boutique : contestation ouverte, délai de réponse (HEP-60). */
-  | { kind: "dispute-email"; disputeId: string };
+  | { kind: "dispute-email"; disputeId: string }
+  /** Achat à remonter à Meta CAPI / GA4 Measurement Protocol (HEP-95). */
+  | { kind: "tracking"; event: "purchase"; orderId: string };
 
 export type WebhookOutcome = {
   /** `duplicate` : événement déjà traité, Stripe le rejoue — on répond 200 sans rien refaire. */
@@ -186,6 +188,8 @@ async function confirmPayment(tx: Tx, session: Stripe.Checkout.Session): Promise
       totalCents: true,
       taxCents: true,
       discountCode: true,
+      consentAnalytics: true,
+      consentMarketing: true,
       items: { orderBy: { id: "asc" }, select: { productId: true, qty: true, nameSnapshot: true } },
     },
   });
@@ -295,6 +299,11 @@ async function confirmPayment(tx: Tx, session: Stripe.Checkout.Session): Promise
   }
 
   if (transition.email) effects.push({ kind: "email", template: transition.email, orderId: order.id });
+  // Mesure serveur de l'achat (HEP-95), seulement si le client y a consenti
+  // au checkout. L'envoi lui-même part après la réponse, hors transaction.
+  if (order.consentMarketing || order.consentAnalytics) {
+    effects.push({ kind: "tracking", event: "purchase", orderId: order.id });
+  }
   return effects;
 }
 

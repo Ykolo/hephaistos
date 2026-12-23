@@ -1,7 +1,10 @@
-import { captureCritical } from "./observability";
+import { db } from "./db";
+import { captureCritical, captureError } from "./observability";
 import { sendOrderEmail } from "./order-emails";
 import { sendDisputeAlertEmail, sendRefundEmail } from "./refund-emails";
 import type { WebhookEffect } from "./services/payment-webhook";
+import { sendPurchaseTracking, serverTrackingConfig } from "./services/tracking";
+import { siteOrigin } from "./site-url";
 
 /**
  * Effets d'un événement Stripe, lancés **après** la réponse (HEP-59) : mails
@@ -28,6 +31,16 @@ export async function runWebhookEffects(effects: WebhookEffect[], eventId: strin
         break;
       case "dispute-email":
         await sendDisputeAlertEmail(effect.disputeId).catch(() => undefined);
+        break;
+      case "tracking":
+        // Ne lève jamais : un Meta ou un Google indisponible est journalisé,
+        // la commande n'en sait rien (HEP-95).
+        await sendPurchaseTracking(db, effect.orderId, {
+          config: serverTrackingConfig(),
+          origin: siteOrigin() ?? "",
+          fetch,
+          onError: captureError,
+        });
         break;
     }
   }

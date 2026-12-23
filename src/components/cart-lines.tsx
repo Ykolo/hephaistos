@@ -6,6 +6,7 @@ import { routes } from "@/lib/routes";
 import { formatPriceCompact } from "@/lib/format";
 import { formatLongDate } from "@/lib/dates";
 import { useRemoveFromCart, useSetCartQty } from "@/lib/cart-queries";
+import { track } from "@/lib/tracking/client";
 import type { CartLine } from "@/server/services/cart";
 
 /**
@@ -27,6 +28,17 @@ export function CartLines({
   const setQty = useSetCartQty();
   const remove = useRemoveFromCart();
   const busy = setQty.isPending || remove.isPending;
+
+  /** Variation de quantité, mesurée une fois le serveur d'accord (HEP-94). */
+  const change = (line: CartLine, delta: number) => {
+    const onSuccess = () =>
+      track({
+        name: delta > 0 ? "add_to_cart" : "remove_from_cart",
+        item: { id: line.sku, name: line.name, priceCents: line.unitPriceCents, qty: Math.abs(delta) },
+      });
+    if (line.qty + delta <= 0) remove.mutate({ slug: line.slug }, { onSuccess });
+    else setQty.mutate({ slug: line.slug, qty: line.qty + delta }, { onSuccess });
+  };
 
   return (
     <ul className="m-0 flex list-none flex-col gap-5 p-0">
@@ -99,9 +111,7 @@ export function CartLines({
                 <div className="flex items-center border border-line-strong">
                   <button
                     type="button"
-                    onClick={() =>
-                      setQty.mutate({ slug: line.slug, qty: line.qty - 1 })
-                    }
+                    onClick={() => change(line, -1)}
                     disabled={busy}
                     aria-label={`Diminuer la quantité de ${line.name}`}
                     className="h-8 w-8 cursor-pointer bg-transparent text-[15px] disabled:opacity-40"
@@ -113,9 +123,7 @@ export function CartLines({
                   </span>
                   <button
                     type="button"
-                    onClick={() =>
-                      setQty.mutate({ slug: line.slug, qty: line.qty + 1 })
-                    }
+                    onClick={() => change(line, 1)}
                     disabled={busy}
                     aria-label={`Augmenter la quantité de ${line.name}`}
                     className="h-8 w-8 cursor-pointer bg-transparent text-[15px] disabled:opacity-40"
@@ -126,7 +134,7 @@ export function CartLines({
 
                 <button
                   type="button"
-                  onClick={() => remove.mutate({ slug: line.slug })}
+                  onClick={() => change(line, -line.qty)}
                   disabled={busy}
                   className={`cursor-pointer bg-transparent text-[11.5px] text-muted-ink underline underline-offset-4 disabled:opacity-40 ${compact ? "" : "ml-2"}`}
                 >

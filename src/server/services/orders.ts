@@ -10,6 +10,7 @@ import { currentVatRate } from "./company";
 import { currentCgvVersion } from "./content";
 import { sellingPrices } from "./promotions";
 import type { ConsentSnapshot } from "./consent";
+import type { OrderAttribution } from "@/lib/tracking/attribution";
 import type { Address } from "@/lib/validation/address";
 
 /**
@@ -58,6 +59,11 @@ export type CreateOrderInput = {
    * serveur ne partira pas.
    */
   consent?: ConsentSnapshot;
+  /**
+   * `_fbp`, `_fbc`, `_ga`, navigateur (HEP-95, HEP-96), déjà filtrés par ce
+   * consentement. Absents = achat non attribué.
+   */
+  attribution?: OrderAttribution;
 };
 
 /** Ligne de commande figée. */
@@ -231,6 +237,10 @@ export async function createOrder(
       consentMarketing: input.consent?.marketing ?? false,
       consentAt: input.consent?.at ?? null,
       consentRecordId: input.consent?.recordId ?? null,
+      fbp: input.attribution?.fbp ?? null,
+      fbc: input.attribution?.fbc ?? null,
+      gaClientId: input.attribution?.gaClientId ?? null,
+      clientUserAgent: input.attribution?.clientUserAgent ?? null,
 
       // Les CGV opposables sont celles du jour de la commande (HEP-81) : leur
       // version est figée ici, comme le prix et le taux de TVA.
