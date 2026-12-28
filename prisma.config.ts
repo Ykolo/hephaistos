@@ -20,14 +20,26 @@ import { defineConfig } from "prisma/config";
  * de preview enverrait les migrations de toutes les PR sur la même branche,
  * pendant que l'application lirait la sienne.
  */
+const migrationUrl =
+  process.env.DATABASE_URL_UNPOOLED ??
+  process.env.DIRECT_URL ??
+  process.env.DATABASE_URL ??
+  "";
+
+/**
+ * Une base Neon en veille met quelques secondes à se réveiller. Avec les 5 s
+ * laissées par défaut, `migrate deploy` échoue (P1001) et le déploiement avec.
+ * Une valeur déjà présente dans la chaîne reste prioritaire.
+ */
+function withConnectTimeout(url: string): string {
+  if (!url || /[?&]connect_timeout=/.test(url)) return url;
+  return `${url}${url.includes("?") ? "&" : "?"}connect_timeout=30`;
+}
+
 export default defineConfig({
   schema: path.join("prisma", "schema.prisma"),
   datasource: {
-    url:
-      process.env.DATABASE_URL_UNPOOLED ??
-      process.env.DIRECT_URL ??
-      process.env.DATABASE_URL ??
-      "",
+    url: withConnectTimeout(migrationUrl),
   },
   migrations: {
     path: path.join("prisma", "migrations"),
