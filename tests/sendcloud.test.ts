@@ -179,3 +179,27 @@ describe("appels HTTP", () => {
     expect(await shippingGateway().cancel("ship-1")).toBe("queued");
   });
 });
+
+describe("sans clés, sur un build de production", () => {
+  const body = { external_reference_id: "ref-1" } as AnnounceRequest;
+  beforeEach(() => {
+    vi.stubEnv("SENDCLOUD_PUBLIC_KEY", "");
+    vi.stubEnv("SENDCLOUD_SECRET_KEY", "");
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("VERCEL_ENV", "");
+    vi.stubEnv("STRIPE_SECRET_KEY", "");
+    vi.stubEnv("E2E_FAKE_STRIPE", "");
+  });
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("aucune étiquette simulée", async () => {
+    await expect(shippingGateway().announce(body)).rejects.toThrow(/pas configuré/);
+  });
+
+  it("simulée pour les parcours end-to-end, jamais sur la vraie production", async () => {
+    vi.stubEnv("E2E_FAKE_STRIPE", "1");
+    expect((await shippingGateway().announce(body)).shipmentId).toBe("sim-ref-1");
+    vi.stubEnv("VERCEL_ENV", "production");
+    expect(() => shippingGateway()).toThrow(/interdit/);
+  });
+});
