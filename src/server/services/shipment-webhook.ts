@@ -1,13 +1,15 @@
 import { z } from "zod";
 import type { PrismaClient } from "@/generated/prisma/client";
-import { journal } from "./shipments";
+import { advanceOrder } from "./orders";
+import { journal, lockOrder, type OrderMail } from "./shipments";
 
 /**
- * Webhook Sendcloud (HEP-69) : le suivi du transporteur, recopié sur le colis.
+ * Webhook Sendcloud (HEP-69) : le suivi du transporteur, recopié sur le colis,
+ * et son historique (HEP-72). La livraison du dernier colis passe la commande
+ * en « livrée ».
  *
- * Service pur : le corps arrive **déjà vérifié** (`verifySendcloudSignature`).
- * L'état de la commande n'est pas touché ici — le passage en « livrée » et son
- * mail viennent avec HEP-72.
+ * Service pur : le corps arrive **déjà vérifié** (`verifySendcloudSignature`),
+ * et le mail à envoyer est rendu à l'appelant, pour après le commit.
  *
  * Pas de table d'événements vus, contrairement à Stripe : Sendcloud ne donne
  * pas d'identifiant, et recopier deux fois le même statut ne change rien.
@@ -32,7 +34,9 @@ const eventSchema = z.object({
  * - `ignored` : rien à faire (test, retour, colis créé hors du site) ;
  * - `retry` : le webhook a devancé notre propre écriture, à rejouer.
  */
-export type SendcloudOutcome = "processed" | "ignored" | "retry";
+export type SendcloudOutcome = { status: "processed" | "ignored" | "retry"; mail: OrderMail | null };
+
+const outcome = (status: SendcloudOutcome["status"], mail: OrderMail | null = null): SendcloudOutcome => ({ status, mail });
 
 /** « Delivered », ou retiré par le client en point relais. */
 const DELIVERED_IDS = new Set([11, 93]);
@@ -41,7 +45,7 @@ const CANCELED_ID = 2000;
 
 export async function handleSendcloudEvent(db: PrismaClient, body: unknown): Promise<SendcloudOutcome> {
   const { action, parcel, carrier_status_change_timestamp: changedAt } = eventSchema.parse(body);
-  if (action !== "parcel_status_changed" || !parcel || parcel.is_return) return "ignored";
+  if (action !== "parcel_status_changed" || !parcel || parcel.is_return) return outcome("ignored");
 
   return db.$transaction(async (tx) => {
     const shipment = await tx.shipment.findUnique({
@@ -55,8 +59,10 @@ export async function handleSendcloudEvent(db: PrismaClient, body: unknown): Pro
       const awaited = parcel.order_number
         ? await tx.shipment.count({ where: { state: "PENDING", order: { number: parcel.order_number } } })
         : 0;
-      return awaited > 0 ? "retry" : "ignored";
+      return outcome(awaited > 0 ? "retry" : "ignored");
     }
+    const { orderId } = shipment;
+    await lockOrder(tx, orderId);
 
     if (parcel.tracking_number || parcel.tracking_url) {
       await tx.shipment.update({
@@ -67,7 +73,7 @@ export async function handleSendcloudEvent(db: PrismaClient, body: unknown): Pro
         },
       });
     }
-    if (!parcel.status) return "processed";
+    if (!parcel.status) return outcome("processed");
 
     const { id: statusId, message } = parcel.status;
     const at = changedAt ? new Date(changedAt) : null;
@@ -82,23 +88,43 @@ export async function handleSendcloudEvent(db: PrismaClient, body: unknown): Pro
       data: { status: message, ...(at ? { statusAt: at } : {}) },
     });
 
+    // Sans date, un rejeu ne se reconnaît qu'à son libellé.
+    if (at || (await tx.shipmentEvent.count({ where: { shipmentId: shipment.id, message } })) === 0) {
+      await tx.shipmentEvent.createMany({
+        data: { shipmentId: shipment.id, message, at: at ?? new Date() },
+        skipDuplicates: true,
+      });
+    }
+
     // Hors de la condition de date : ces deux faits sont définitifs, dans
     // quelque ordre que les messages arrivent.
     const actorId = "@sendcloud";
+    let template: string | null = null;
     if (DELIVERED_IDS.has(statusId) || DELIVERED_MESSAGES.has(message.toLowerCase())) {
       const { count } = await tx.shipment.updateMany({
         where: { id: shipment.id, deliveredAt: null },
         data: { deliveredAt: at ?? new Date() },
       });
-      if (count > 0) await journal(tx, shipment.orderId, actorId, "Colis livré, selon le transporteur.");
+      if (count > 0) {
+        const note = "Colis livré, selon le transporteur.";
+        const { status } = await tx.order.findUniqueOrThrow({ where: { id: orderId }, select: { status: true } });
+        const undelivered = await tx.shipment.count({ where: { orderId, state: "ANNOUNCED", deliveredAt: null } });
+        // Remboursée, déjà livrée, ou un autre colis encore en route : le fait
+        // se note, l'état de la commande ne bouge pas.
+        if (undelivered > 0 || !["PAID", "PREPARING", "SHIPPED"].includes(status)) {
+          await journal(tx, orderId, actorId, note);
+        } else {
+          template = await advanceOrder(tx, { orderId, to: "DELIVERED", actor: { kind: "sendcloud" }, note });
+        }
+      }
     }
     if (statusId === CANCELED_ID) {
       const { count } = await tx.shipment.updateMany({
         where: { id: shipment.id, state: { in: ["ANNOUNCED", "CANCELING"] } },
         data: { state: "CANCELED" },
       });
-      if (count > 0) await journal(tx, shipment.orderId, actorId, "Étiquette annulée chez le transporteur.");
+      if (count > 0) await journal(tx, orderId, actorId, "Étiquette annulée chez le transporteur.");
     }
-    return "processed";
+    return outcome("processed", template ? { orderId, template } : null);
   });
 }

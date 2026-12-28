@@ -6,11 +6,12 @@ import {
   cancelOrderShipment,
   createOrderShipment,
   retryOrderShipment,
+  saveManualTracking,
 } from "@/server/actions/admin-orders";
 import type { ActionResult } from "@/server/errors";
 import type { ShipmentResult } from "@/server/services/shipments";
 import { adminRoutes } from "@/lib/routes";
-import { carrierLabel, SHIPPING_METHOD_LABELS } from "@/lib/shipping";
+import { CARRIERS, carrierLabel, SHIPPING_METHOD_LABELS } from "@/lib/shipping";
 import type { ShipmentState, ShippingMethod } from "@/generated/prisma/enums";
 
 /** Colis d'une commande (HEP-69) : demander, relancer, annuler une étiquette. */
@@ -49,22 +50,28 @@ export function OrderShipments({
   orderId,
   shipments,
   canCreate,
+  canTrackByHand,
+  defaultCarrier,
   estimatedGrams,
 }: {
   orderId: string;
   shipments: ShipmentView[];
   canCreate: boolean;
+  canTrackByHand: boolean;
+  defaultCarrier: string | null;
   estimatedGrams: number | null;
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [weight, setWeight] = useState(estimatedGrams?.toString() ?? "");
+  const [carrier, setCarrier] = useState(CARRIERS.find((c) => c === defaultCarrier) ?? CARRIERS[0]);
+  const [tracking, setTracking] = useState("");
   const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
 
   function run(mutation: () => Promise<ActionResult<ShipmentResult>>, success: string) {
     startTransition(async () => {
       const r = await mutation();
-      if (!r.ok) setFeedback({ ok: false, text: r.fields?.weightGrams ?? r.message });
+      if (!r.ok) setFeedback({ ok: false, text: r.fields?.weightGrams ?? r.fields?.trackingNumber ?? r.message });
       else if (r.data.error) {
         // Le motif est déjà sur le colis pour ces deux états : ici, la suite.
         const next: Partial<Record<ShipmentState, string>> = {
@@ -171,6 +178,53 @@ export function OrderShipments({
         </div>
       ) : (
         shipments.length === 0 && <p className="m-0 text-muted-ink">Aucun colis pour cette commande.</p>
+      )}
+
+      {canCreate && (
+        <p className="m-0 text-[12.5px] text-muted-ink">
+          L&apos;étiquette passe la commande en « expédiée » et envoie au client le mail de départ.
+        </p>
+      )}
+
+      {canTrackByHand && (
+        <details>
+          <summary className="cursor-pointer text-[12.5px] underline underline-offset-4">
+            Saisir un numéro de suivi à la main
+          </summary>
+          <form
+            className="mt-3 flex flex-wrap items-end gap-3"
+            onSubmit={(e) => {
+              e.preventDefault();
+              run(() => saveManualTracking({ orderId, carrier, trackingNumber: tracking }), "Numéro de suivi enregistré.");
+            }}
+          >
+            <label className="grid gap-1.5 text-[11px] uppercase tracking-[.12em] text-muted-ink">
+              Transporteur
+              <select
+                className="h-[42px] border border-line-strong bg-transparent px-3 py-2 text-[14px] text-ink outline-none focus:border-ink"
+                value={carrier}
+                onChange={(e) => setCarrier(e.target.value as typeof carrier)}
+              >
+                {CARRIERS.map((c) => (
+                  <option key={c} value={c}>
+                    {carrierLabel(c)}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="grid gap-1.5 text-[11px] uppercase tracking-[.12em] text-muted-ink">
+              Numéro de suivi
+              <input
+                className="h-[42px] w-[220px] border border-line-strong bg-transparent px-3 py-2 text-[14px] text-ink outline-none focus:border-ink"
+                value={tracking}
+                onChange={(e) => setTracking(e.target.value)}
+              />
+            </label>
+            <button type="submit" className={button} disabled={pending || tracking.trim() === ""}>
+              Enregistrer
+            </button>
+          </form>
+        </details>
       )}
 
       {feedback && (

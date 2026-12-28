@@ -93,6 +93,9 @@ const AWAITING_SHIPMENT: OrderStatus[] = ["PAID", "PREPARING"];
  * à faire dans la pile du 2 octobre : elle y serait expédiée à tort, avant que
  * la marchandise n'existe.
  *
+ * Une commande « expédiée » dont l'étiquette a été annulée revient dans la pile
+ * (HEP-72) : son état ne recule pas, mais son colis, lui, n'est pas parti.
+ *
  * Une précommande **sans** date reste dans la pile : c'est une anomalie
  * (la date est obligatoire), et une anomalie doit se voir, pas disparaître.
  */
@@ -101,11 +104,22 @@ export function quickFilterWhere(quick: QuickFilter, now: Date): Prisma.OrderWhe
   switch (quick) {
     case "a-expedier":
       return {
-        status: { in: AWAITING_SHIPMENT },
         OR: [
-          { isPreorder: false },
-          { preorderShipsAt: null },
-          { preorderShipsAt: { lt: parisMidnight(nextDay(today)) } },
+          {
+            status: { in: AWAITING_SHIPMENT },
+            OR: [
+              { isPreorder: false },
+              { preorderShipsAt: null },
+              { preorderShipsAt: { lt: parisMidnight(nextDay(today)) } },
+            ],
+          },
+          {
+            status: "SHIPPED",
+            shipments: {
+              some: { state: { in: ["CANCELED", "CANCELING"] }, shippedAt: { not: null } },
+              none: { state: "ANNOUNCED" },
+            },
+          },
         ],
       };
     case "attente-paiement":

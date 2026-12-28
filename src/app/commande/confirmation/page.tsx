@@ -4,6 +4,7 @@ import Link from "next/link";
 import { connection } from "next/server";
 import { routes } from "@/lib/routes";
 import { formatPrice } from "@/lib/format";
+import { addressLines } from "@/lib/order-tracking";
 import { orderPickupPoint } from "@/lib/pickup-point";
 import { PickupPointNote } from "@/components/pickup-point-note";
 import { db } from "@/server/db";
@@ -17,6 +18,41 @@ export const metadata: Metadata = {
   title: "Votre commande",
   robots: { index: false, follow: false },
 };
+
+/**
+ * Titre et texte selon l'état : les mails de départ et de livraison mènent ici
+ * (HEP-72), pas seulement le retour de Stripe.
+ */
+function intro(status: string): { title: string; text: string } {
+  switch (status) {
+    case "PENDING":
+      return {
+        title: "Merci, votre paiement est en cours de confirmation.",
+        text: "Cela prend généralement quelques secondes. Un mail vous sera envoyé dès que le paiement est validé — inutile de payer à nouveau.",
+      };
+    case "SHIPPED":
+      return { title: "Votre colis est en route.", text: "Retrouvez ici son suivi et le détail de votre commande." };
+    case "DELIVERED":
+      return {
+        title: "Votre commande est livrée.",
+        text: "Un produit abîmé, un colis incomplet ? Répondez au mail de livraison : nous nous en occupons.",
+      };
+    case "CANCELED":
+      return { title: "Votre commande est annulée.", text: "Le mail d'annulation en donne le détail." };
+    case "REFUNDED":
+      return { title: "Votre commande est remboursée.", text: "Le mail de remboursement en donne le détail." };
+    case "PARTIALLY_REFUNDED":
+      return {
+        title: "Votre commande est remboursée en partie.",
+        text: "Le mail de remboursement en donne le détail.",
+      };
+    default:
+      return {
+        title: "Merci, votre commande est confirmée.",
+        text: "Un mail récapitulatif vous a été envoyé. Nous préparons votre colis.",
+      };
+  }
+}
 
 type SearchParams = Promise<{ token?: string | string[] }>;
 
@@ -60,6 +96,9 @@ async function Confirmation({ searchParams }: { searchParams: SearchParams }) {
   }
 
   const paid = order.status !== "PENDING" && order.status !== "CANCELED";
+  const { title, text } = intro(order.status);
+  const pickupPoint = orderPickupPoint(order.shipments);
+  const address = pickupPoint ? [] : addressLines(order.shippingAddress);
   // Page de suivi du mail de confirmation (HEP-64) : lisible sans compte.
   const shipments = await findShipmentsByPublicToken(db, token);
 
@@ -67,12 +106,10 @@ async function Confirmation({ searchParams }: { searchParams: SearchParams }) {
     <>
       <p className="m-0 mb-5 text-[11px] uppercase tracking-[.32em] text-muted-ink">Commande {order.number}</p>
       <h1 className="m-0 mb-5 font-serif text-[clamp(1.9rem,4vw,2.6rem)] font-light">
-        {paid ? "Merci, votre commande est confirmée." : "Merci, votre paiement est en cours de confirmation."}
+        {title}
       </h1>
       <p className="mx-auto mb-10 max-w-[480px] text-[14px] leading-[1.7] text-muted-ink">
-        {paid
-          ? "Un mail récapitulatif vous a été envoyé. Nous préparons votre colis."
-          : "Cela prend généralement quelques secondes. Un mail vous sera envoyé dès que le paiement est validé — inutile de payer à nouveau."}
+        {text}
       </p>
 
       {order.status === "PENDING" && <OrderPendingRefresh />}
@@ -141,7 +178,17 @@ async function Confirmation({ searchParams }: { searchParams: SearchParams }) {
         </p>
       )}
 
-      <PickupPointNote point={orderPickupPoint(order.shipments)} className="mb-8" />
+      <PickupPointNote point={pickupPoint} className="mb-8" />
+      {address.length > 0 && (
+        <address className="mb-8 text-left text-[13px] not-italic leading-[1.6]">
+          <span className="mb-1 block text-[11px] uppercase tracking-[.14em] text-muted-ink">Adresse de livraison</span>
+          {address.map((line, i) => (
+            <span key={i} className="block">
+              {line}
+            </span>
+          ))}
+        </address>
+      )}
 
       <Link href={routes.shop} className="text-[12px] underline underline-offset-4">
         Continuer sur la boutique

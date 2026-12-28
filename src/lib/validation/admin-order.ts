@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { MAX_PARCEL_GRAMS } from "@/lib/shipping";
+import { CARRIERS, MAX_PARCEL_GRAMS } from "@/lib/shipping";
 
 /**
  * Administration des commandes (HEP-56).
@@ -179,6 +179,36 @@ export const createShipmentSchema = z.object({
     .int({ error: "Indiquez le poids en grammes, sans décimale." })
     .min(1, { error: "Indiquez le poids en grammes." })
     .max(MAX_PARCEL_GRAMS, { error: "Un colis ne peut pas dépasser 30 kg." }),
+});
+
+/** Une page de la liste au plus : `ORDER_PAGE_SIZE`. */
+const MAX_BATCH = 25;
+
+export const createShipmentsSchema = z.object({
+  orderIds: z
+    .array(orderId)
+    .min(1, { error: "Cochez au moins une commande." })
+    .max(MAX_BATCH, { error: `Pas plus de ${MAX_BATCH} commandes à la fois.` })
+    .transform((ids) => [...new Set(ids)]),
+});
+
+/** Paramètres d'URL de la planche d'étiquettes. */
+export const batchLabelsSchema = z.object({
+  colis: z
+    .string()
+    .transform((v) => [...new Set(v.split(","))])
+    .pipe(z.array(z.uuid()).min(1).max(MAX_BATCH)),
+  format: z.enum(["a4", "a6"]).default("a4"),
+});
+
+export const manualTrackingSchema = z.object({
+  orderId,
+  carrier: z.enum(CARRIERS, { error: "Choisissez le transporteur." }),
+  /** Recopié d'un reçu, souvent par groupes de chiffres : les espaces tombent. */
+  trackingNumber: z
+    .string({ error: "Indiquez le numéro de suivi." })
+    .transform((v) => v.replace(/\s+/g, "").toUpperCase())
+    .pipe(z.string().regex(/^[A-Z0-9]{6,40}$/, { error: "Numéro de suivi invalide : lettres et chiffres seulement." })),
 });
 
 export const shipmentIdSchema = z.object({

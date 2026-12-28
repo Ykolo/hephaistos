@@ -393,17 +393,18 @@ intracommunautaire, RCS, client, date, numéro, lignes, TVA ventilée par taux,
 totaux HT et TTC. Une mention absente des réglages s'imprime « à compléter »,
 jamais inventée — à faire relire par le comptable avant la mise en ligne.
 
-## Les colis (HEP-69)
+## Les colis (HEP-69, HEP-72)
 
 `src/server/services/shipments.ts` (métier), `src/server/sendcloud.ts`
-(API v3), `src/server/services/shipment-webhook.ts` (suivi).
+(API v3), `src/server/services/shipment-webhook.ts` (suivi),
+`src/server/labels-pdf.ts` (planches).
 
-**L'état de la commande ne dépend jamais de Sendcloud.** Une panne laisse un
-colis en attente ; la commande, elle, continue.
+**Une panne de Sendcloud ne bloque jamais une commande.** Elle laisse un colis
+en attente ; la commande s'expédie toujours à la main.
 
 | `ShipmentState` | Sens |
 | --- | --- |
-| `DRAFT` | Réservé aux étiquettes groupées (HEP-72) |
+| `DRAFT` | Relais choisi au tunnel (HEP-71), aucune étiquette demandée |
 | `PENDING` | Demande enregistrée, réponse de Sendcloud inconnue |
 | `ANNOUNCED` | Étiquette créée, numéro de suivi reçu |
 | `FAILED` | Refus, ou cinq essais sans réponse : quelqu'un doit agir |
@@ -417,9 +418,32 @@ colis en attente ; la commande, elle, continue.
 3. `/api/cron/shipments` relance une fois par jour (limite du plan Vercel
    Hobby) ; le bouton « Relancer » n'attend pas.
 
-Le webhook met à jour le colis, pas la commande : le passage en `SHIPPED` /
-`DELIVERED` et les mails sont HEP-72. **Annuler une commande n'annule pas son
-étiquette** : le faire sur la fiche.
+**Annuler une commande n'annule pas son étiquette** : le faire sur la fiche.
+
+### Du colis à la commande (HEP-72)
+
+| Fait | Commande | Mail |
+| --- | --- | --- |
+| Étiquette créée, ou suivi saisi à la main | `SHIPPED` | « colis parti » |
+| Dernier colis livré, selon le webhook | `DELIVERED` | « colis livré » |
+
+`advanceOrder` (`services/orders.ts`) passe par chaque étape de la table de
+transitions et ne recule jamais. Une commande annulée ou remboursée n'est pas
+touchée ; le fait est seulement noté au journal.
+
+- **Étiquette annulée** : la commande reste `SHIPPED` (un état ne recule pas),
+  mais **revient dans la pile « à expédier »**, reconnue à son colis annulé
+  (`quickFilterWhere`, `isShippable`). L'étiquette refaite n'envoie pas de
+  second mail : le lien du premier mène à notre page, qui montre le nouveau colis.
+- **Étiquettes groupées** : 25 commandes au plus, limitées à la pile du jour.
+  Une commande déjà étiquetée est réimprimée, jamais repayée. Les étiquettes ne
+  sont **jamais réduites** (code-barres) : plus grandes que l'A6, elles gardent
+  leur page.
+- **Historique** : `ShipmentEvent` garde le libellé brut de Sendcloud ;
+  `parcelHistory` le traduit et **cache tout libellé inconnu**. Compléter
+  `PARCEL_EVENTS` (`src/lib/order-tracking.ts`) au vu des premiers vrais colis.
+- **Verrou** : la commande est verrouillée avant toute écriture sur un colis
+  (`lockOrder`), toujours dans cet ordre.
 
 ### Le point relais (HEP-71)
 
@@ -480,7 +504,7 @@ débité. `checkout.session.expired` annule la commande et libère sa clé
 d'idempotence. Mails et alertes partent **après** la réponse à Stripe.
 
 Restent le compte Stripe (HEP-57), le domaine d'envoi des mails (HEP-65 : sans
-`RESEND_API_KEY`, ils sont sautés et journalisés), le passage en `SHIPPED` /
-`DELIVERED` depuis le suivi (HEP-72) et les retours (HEP-73). Le moteur de codes promo est HEP-75 : `computeTotals`
+`RESEND_API_KEY`, ils sont sautés et journalisés), le
+compte Sendcloud et les retours (HEP-73). Le moteur de codes promo est HEP-75 : `computeTotals`
 et `createOrder` reçoivent une remise **déjà validée**, ils ne vérifient ni les
 dates ni les quotas.

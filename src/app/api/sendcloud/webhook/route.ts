@@ -1,5 +1,6 @@
 import { db } from "@/server/db";
 import { captureError } from "@/server/observability";
+import { queueOrderEmail } from "@/server/order-emails";
 import { verifySendcloudSignature } from "@/server/sendcloud";
 import { handleSendcloudEvent } from "@/server/services/shipment-webhook";
 
@@ -25,7 +26,8 @@ export async function POST(request: Request) {
   }
 
   try {
-    const status = await handleSendcloudEvent(db, JSON.parse(payload));
+    const { status, mail } = await handleSendcloudEvent(db, JSON.parse(payload));
+    if (mail) queueOrderEmail(mail.orderId, mail.template);
     return Response.json({ received: true, status }, { status: status === "retry" ? 409 : 200 });
   } catch (error) {
     captureError(error, { webhook: "sendcloud" });

@@ -8,6 +8,8 @@ import {
   retryRefundSchema,
   changeOrderStatusSchema,
   createShipmentSchema,
+  createShipmentsSchema,
+  manualTrackingSchema,
   orderNoteSchema,
   shipmentIdSchema,
 } from "@/lib/validation/admin-order";
@@ -21,7 +23,15 @@ import { cancelOrder, setInternalNote, transitionOrder } from "../services/order
 import { paymentGateway } from "../payment-gateways";
 import { submitDisputeEvidence } from "../services/disputes";
 import { requestRefund, restockOrderLines, retryRefund } from "../services/refunds";
-import { cancelShipment, createShipment, retryShipment } from "../services/shipments";
+import {
+  cancelShipment,
+  createShipment,
+  createShipmentsBatch,
+  recordManualTracking,
+  retryShipment,
+  type ShipmentOutcome,
+  type ShipmentResult,
+} from "../services/shipments";
 
 /**
  * Écritures sur une commande depuis l'administration (HEP-56).
@@ -152,20 +162,46 @@ export const submitDisputeEvidenceFromAdmin = action(
 // Pas de transaction ouverte ici : elle resterait ouverte pendant l'appel à
 // Sendcloud. Le service ouvre les siennes, avant et après.
 
+/** Le mail part après la réponse ; le navigateur n'a pas à le connaître. */
+function sendMail({ mail, ...result }: ShipmentOutcome): ShipmentResult {
+  if (mail) queueOrderEmail(mail.orderId, mail.template);
+  return result;
+}
+
 export const createOrderShipment = action(
   createShipmentSchema,
   async ({ orderId, weightGrams }) => {
     const { id: actorId } = await currentAdmin();
-    return createShipment(db, shippingGateway(), { orderId, weightGrams, actorId });
+    return sendMail(await createShipment(db, shippingGateway(), { orderId, weightGrams, actorId }));
   },
   { name: "admin.shipment.create" },
+);
+
+export const createOrderShipments = action(
+  createShipmentsSchema,
+  async ({ orderIds }) => {
+    const { id: actorId } = await currentAdmin();
+    const { mails, ...labels } = await createShipmentsBatch(db, shippingGateway(), { orderIds, actorId });
+    for (const { orderId, template } of mails) queueOrderEmail(orderId, template);
+    return labels;
+  },
+  { name: "admin.shipment.batch" },
+);
+
+export const saveManualTracking = action(
+  manualTrackingSchema,
+  async (input) => {
+    const { id: actorId } = await currentAdmin();
+    return sendMail(await recordManualTracking(db, { ...input, actorId }));
+  },
+  { name: "admin.shipment.manual-tracking" },
 );
 
 export const retryOrderShipment = action(
   shipmentIdSchema,
   async ({ shipmentId }) => {
     const { id: actorId } = await currentAdmin();
-    return retryShipment(db, shippingGateway(), { shipmentId, actorId });
+    return sendMail(await retryShipment(db, shippingGateway(), { shipmentId, actorId }));
   },
   { name: "admin.shipment.retry" },
 );

@@ -32,7 +32,6 @@ export type OrderEmailData = {
 export type ShipmentEmailData = {
   carrier: string | null;
   trackingNumber: string | null;
-  trackingUrl: string | null;
 };
 
 export type TemplateData = {
@@ -92,13 +91,12 @@ function shippedBlocks(order: OrderEmailData, shipment: ShipmentEmailData | null
       ],
     });
   }
-  // Le lien du transporteur d'abord : c'est lui qui sait où est le colis. À
-  // défaut, notre page de suivi, plutôt qu'aucun lien.
-  blocks.push(
-    shipment?.trackingUrl
-      ? { kind: "button", label: "Suivre mon colis", url: shipment.trackingUrl }
-      : followButton(order),
-  );
+  // Notre page, jamais celle du transporteur (HEP-72) : son suivi met quelques
+  // heures à s'activer, et si l'étiquette est refaite, notre lien reste bon.
+  blocks.push({ kind: "button", label: "Suivre mon colis", url: order.trackingPageUrl });
+  if (shipment?.trackingNumber) {
+    blocks.push({ kind: "note", text: "Le suivi du transporteur peut mettre quelques heures à s'activer." });
+  }
   return blocks;
 }
 

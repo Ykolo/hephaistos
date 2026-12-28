@@ -387,7 +387,7 @@ function placeholderPdf(text: string): ArrayBuffer {
 }
 
 /** Sans clés, en local : le parcours se déroule, rien ne part chez Sendcloud. */
-const simulatedGateway: ShippingGateway = {
+export const simulatedGateway: ShippingGateway = {
   async announce({ external_reference_id: reference }) {
     return {
       shipmentId: `sim-${reference}`,

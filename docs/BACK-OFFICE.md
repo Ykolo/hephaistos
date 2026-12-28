@@ -268,8 +268,22 @@ Pour une livraison en **point relais**, le relais choisi par le client est
 affiché sur le colis et sur le bon de préparation. Il part tout seul sur
 l'étiquette : tu n'as rien à recopier.
 
-Créer une étiquette **ne passe pas** la commande en « expédiée » : c'est
-toujours toi qui le fais, à droite.
+Créer l'étiquette **passe la commande en « expédiée »** et envoie au client le
+mail « colis parti ». Crée-la donc quand le colis est prêt à partir. À la
+livraison, la commande passe toute seule en « livrée », avec son mail.
+
+Étiquette annulée après coup ? La commande reste « expédiée » mais revient dans
+la pile **À expédier** : refais-en une. Le client ne reçoit pas de second mail,
+sa page de suivi montre le nouveau numéro.
+
+**Plusieurs à la fois** — dans la liste, coche les commandes puis **Étiquettes
+de la sélection** : tu obtiens une planche A4 (quatre par feuille) ou une
+étiquette par page. Recocher une commande déjà étiquetée la réimprime, sans la
+repayer. Le poids est celui calculé : pour peser, passe par la fiche.
+
+**Étiquette achetée ailleurs** (guichet, panne de Sendcloud) — sur la fiche,
+**Saisir un numéro de suivi à la main**. La commande passe en « expédiée » ;
+la livraison, elle, sera à poser à la main.
 
 ### Les étapes d'une commande
 
@@ -389,7 +403,7 @@ directeur de la publication, contact, hébergeur.
 - **Les mails** — le moteur sait *quel* mail envoyer, mais rien n'est encore
   expédié.
 - **L'expédition** — les étiquettes sont prêtes mais **simulées** tant que le
-  compte Sendcloud n'est pas branché ; l'impression groupée arrive ensuite.
+  compte Sendcloud n'est pas branché.
 - **Le tableau de bord** — ventes, alertes de stock, commandes à expédier.
 - Les **factures PDF**, les **exports comptables**.
 

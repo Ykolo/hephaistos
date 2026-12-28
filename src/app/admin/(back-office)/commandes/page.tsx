@@ -14,6 +14,7 @@ import {
   type QuickFilter,
 } from "@/lib/validation/admin-order";
 import { ORDER_STATUS_LABEL, ORDER_STATUS_STYLE } from "@/lib/order-status";
+import { LabelBatch } from "@/components/admin/label-batch";
 import { formatPrice } from "@/lib/format";
 import { adminRoutes } from "@/lib/routes";
 import { exportPath } from "@/server/services/exports";
@@ -173,51 +174,68 @@ async function Orders({ searchParams }: { searchParams: SearchParams }) {
         </span>
       </div>
 
-      <div className="overflow-x-auto">
-        <table className="w-full border-collapse text-[13px]">
-          <thead>
-            <tr className="border-b border-line text-left text-[11px] uppercase tracking-[.12em] text-muted-ink">
-              <th className="py-3 pr-4 font-medium">Numéro</th>
-              <th className="py-3 pr-4 font-medium">Client</th>
-              <th className="py-3 pr-4 text-right font-medium">Total</th>
-              <th className="py-3 pr-4 font-medium">État</th>
-              <th className="py-3 font-medium">Date</th>
-            </tr>
-          </thead>
-          <tbody>
-            {result.rows.map((o) => (
-              <tr key={o.id} className="border-b border-line-soft">
-                <td className="py-3 pr-4 font-mono text-[12px]">
-                  <Link
-                    href={adminRoutes.order(o.number)}
-                    className="underline underline-offset-4"
-                  >
-                    {o.number}
-                  </Link>
-                  {o.isPreorder && (
-                    <span className="ml-2 font-sans text-[10px] uppercase tracking-[.12em] text-gold">
-                      Précommande
-                    </span>
-                  )}
-                </td>
-                <td className="py-3 pr-4">
-                  <div>{o.customerName ?? "—"}</div>
-                  <div className="text-[12px] text-muted-ink">{o.email}</div>
-                </td>
-                <td className="py-3 pr-4 text-right tabular-nums">{formatPrice(o.totalCents)}</td>
-                <td className="py-3 pr-4">
-                  <span
-                    className={`whitespace-nowrap px-2 py-1 text-[10px] uppercase tracking-[.12em] ${ORDER_STATUS_STYLE[o.status]}`}
-                  >
-                    {ORDER_STATUS_LABEL[o.status]}
-                  </span>
-                </td>
-                <td className="py-3 tabular-nums text-muted-ink">{dateTime.format(o.createdAt)}</td>
+      <LabelBatch>
+        <div className="overflow-x-auto">
+          <table className="w-full border-collapse text-[13px]">
+            <thead>
+              <tr className="border-b border-line text-left text-[11px] uppercase tracking-[.12em] text-muted-ink">
+                <th className="py-3 pr-3 font-medium">
+                  <span className="sr-only">Sélection</span>
+                </th>
+                <th className="py-3 pr-4 font-medium">Numéro</th>
+                <th className="py-3 pr-4 font-medium">Client</th>
+                <th className="py-3 pr-4 text-right font-medium">Total</th>
+                <th className="py-3 pr-4 font-medium">État</th>
+                <th className="py-3 font-medium">Date</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+            </thead>
+            <tbody>
+              {result.rows.map((o) => (
+                <tr key={o.id} className="border-b border-line-soft">
+                  <td className="py-3 pr-3">
+                    {/* Expédiée : cochable pour réimprimer son étiquette. */}
+                    {["PAID", "PREPARING", "SHIPPED"].includes(o.status) && (
+                      <input
+                        type="checkbox"
+                        name="orderId"
+                        value={o.id}
+                        aria-label={`Sélectionner ${o.number}`}
+                        className="size-4 cursor-pointer accent-ink"
+                      />
+                    )}
+                  </td>
+                  <td className="py-3 pr-4 font-mono text-[12px]">
+                    <Link
+                      href={adminRoutes.order(o.number)}
+                      className="underline underline-offset-4"
+                    >
+                      {o.number}
+                    </Link>
+                    {o.isPreorder && (
+                      <span className="ml-2 font-sans text-[10px] uppercase tracking-[.12em] text-gold">
+                        Précommande
+                      </span>
+                    )}
+                  </td>
+                  <td className="py-3 pr-4">
+                    <div>{o.customerName ?? "—"}</div>
+                    <div className="text-[12px] text-muted-ink">{o.email}</div>
+                  </td>
+                  <td className="py-3 pr-4 text-right tabular-nums">{formatPrice(o.totalCents)}</td>
+                  <td className="py-3 pr-4">
+                    <span
+                      className={`whitespace-nowrap px-2 py-1 text-[10px] uppercase tracking-[.12em] ${ORDER_STATUS_STYLE[o.status]}`}
+                    >
+                      {ORDER_STATUS_LABEL[o.status]}
+                    </span>
+                  </td>
+                  <td className="py-3 tabular-nums text-muted-ink">{dateTime.format(o.createdAt)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </LabelBatch>
 
       {result.rows.length === 0 && (
         <p className="mt-6 text-[13px] text-muted-ink">Aucune commande ne correspond.</p>

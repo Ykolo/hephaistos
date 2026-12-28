@@ -69,7 +69,8 @@ export type ToShipRow = {
   email: string;
   customerName: string | null;
   totalCents: number;
-  status: "PAID" | "PREPARING";
+  /** `SHIPPED` : étiquette annulée, colis à refaire (HEP-72). */
+  status: "PAID" | "PREPARING" | "SHIPPED";
   isPreorder: boolean;
   paidAt: Date | null;
 };
