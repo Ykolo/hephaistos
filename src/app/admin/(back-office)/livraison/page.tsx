@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 import Link from "next/link";
-import { connection } from "next/server";
+import { requireAdminPage } from "@/server/admin-guard";
 import { db } from "@/server/db";
 import { listShippingRates } from "@/server/services/shipping";
 import {
@@ -39,7 +39,7 @@ function euros(cents: number): string {
 }
 
 async function ShippingContent({ searchParams }: { searchParams: SearchParams }) {
-  await connection();
+  await requireAdminPage();
   const { modifier } = await searchParams;
   const editId = typeof modifier === "string" ? modifier : null;
 

@@ -1,6 +1,6 @@
 import { Suspense } from "react";
-import { connection } from "next/server";
 import Link from "next/link";
+import { requireAdminPage } from "@/server/admin-guard";
 import { db } from "@/server/db";
 import { getDashboard, type Dashboard } from "@/server/services/dashboard";
 import {
@@ -43,7 +43,7 @@ export default function AdminDashboardPage() {
 }
 
 async function DashboardContent() {
-  await connection();
+  await requireAdminPage();
   const dashboard = await getDashboard(db);
 
   return (

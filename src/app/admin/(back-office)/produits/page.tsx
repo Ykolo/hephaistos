@@ -1,6 +1,6 @@
 import { Suspense } from "react";
-import { connection } from "next/server";
 import Link from "next/link";
+import { requireAdminPage } from "@/server/admin-guard";
 import { db } from "@/server/db";
 import { listAllProducts } from "@/server/services/catalog";
 import { formatPrice, formatPricePer100ml } from "@/lib/format";
@@ -41,8 +41,8 @@ export default function AdminProductsPage() {
 
 async function ProductsTable() {
   // L'admin doit voir l'état réel de la base, pas une version mise en cache :
-  // `connection()` reporte le rendu au moment de la requête.
-  await connection();
+  // la garde lit la session et reporte le rendu au moment de la requête.
+  await requireAdminPage();
   const products = await listAllProducts(db);
 
   return (

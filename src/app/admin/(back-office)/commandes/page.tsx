@@ -1,7 +1,7 @@
 import { Suspense } from "react";
-import { connection } from "next/server";
 import Form from "next/form";
 import Link from "next/link";
+import { requireAdminPage } from "@/server/admin-guard";
 import { db } from "@/server/db";
 import {
   countQuickFilters,
@@ -74,7 +74,7 @@ export default function AdminOrdersPage({ searchParams }: { searchParams: Search
 }
 
 async function Orders({ searchParams }: { searchParams: SearchParams }) {
-  await connection();
+  await requireAdminPage();
   const search = orderSearchSchema.parse(await searchParams);
   const [result, counts] = await Promise.all([
     searchOrders(db, search),
