@@ -131,6 +131,7 @@ describe("chaque route d'API est classée", () => {
     "/api/cron/reservations": "cron",
     "/api/cron/retention": "cron",
     "/api/cron/shipments": "cron",
+    "/api/etiquettes": "admin",
     "/api/etiquettes/x": "admin",
     "/api/factures/x": "jeton",
     "/api/health": "public",
