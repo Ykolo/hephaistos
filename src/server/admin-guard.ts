@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { auth, type AuthSession } from "./auth";
@@ -12,8 +13,11 @@ import { ActionError } from "./errors";
  *
  * 1. `src/proxy.ts` — à **chaque** requête `/admin`, y compris les
  *    navigations côté client, qui ne refont pas le rendu du layout.
- * 2. `requireAdminPage()` dans le layout — si le proxy est mal configuré
- *    (matcher modifié, route oubliée), la page refuse quand même.
+ * 2. `requireAdminPage()` dans le layout **et dans chaque page**, avant sa
+ *    première lecture — si le proxy est mal configuré ou contourné, la page
+ *    refuse quand même. Le layout seul ne suffit pas : Next rend la page en
+ *    parallèle, et ses données partaient dans la réponse malgré la
+ *    redirection (HEP-86, vérifié par `tests/security.test.ts`).
  * 3. `requireAdminAction()` en tête de **chaque** Server Action — une action
  *    est un point d'entrée HTTP à part entière, appelable sans afficher la
  *    page.
@@ -160,14 +164,17 @@ export function isSafeAdminPath(path: string): boolean {
   return /^\/admin(\/[\w\-./]*)?(\?[^\s]*)?$/.test(path) && !path.startsWith("//");
 }
 
-/** En tête du layout d'administration. */
-export async function requireAdminPage(): Promise<AuthSession> {
+/**
+ * En tête du layout d'administration et de **chaque** page qui lit des
+ * données. `cache` : une seule vérification par rendu, layout et page compris.
+ */
+export const requireAdminPage = cache(async (): Promise<AuthSession> => {
   const access = await checkAdminAccess(await headers());
   if (access.ok) return access.session;
   const target = denialRedirect(access.reason);
   if (!target) notFound();
   redirect(target);
-}
+});
 
 /**
  * En tête de **chaque** Server Action d'administration. Renvoie l'auteur à

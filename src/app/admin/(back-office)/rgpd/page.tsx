@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 import Link from "next/link";
-import { connection } from "next/server";
+import { requireAdminPage } from "@/server/admin-guard";
 import { AdminErasureForm, AdminExportForm, AdminLookupForm } from "@/components/admin/rgpd-tools";
 import { RETENTION } from "@/lib/retention";
 import { adminRoutes } from "@/lib/routes";
@@ -40,7 +40,7 @@ const KIND = { EXPORT: "Export", ERASURE: "Effacement" } as const;
 const STATUS = { COMPLETED: "Traitée", REFUSED: "Refusée" } as const;
 
 async function Register({ searchParams }: { searchParams: SearchParams }) {
-  await connection();
+  await requireAdminPage();
   const raw = Number((await searchParams).page);
   const page = Number.isInteger(raw) && raw > 0 && raw < 10_000 ? raw : 1;
   const { rows, total, pages } = await listDataRequests(db, page);

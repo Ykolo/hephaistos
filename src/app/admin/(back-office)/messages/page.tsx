@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 import Link from "next/link";
-import { connection } from "next/server";
+import { requireAdminPage } from "@/server/admin-guard";
 import { db } from "@/server/db";
 import {
   getMessage,
@@ -59,7 +59,7 @@ const dateFmt = new Intl.DateTimeFormat("fr-FR", {
 });
 
 async function MessagesContent({ searchParams }: { searchParams: SearchParams }) {
-  await connection();
+  await requireAdminPage();
   const raw = await searchParams;
   const search = messageSearchSchema.parse({
     etat: typeof raw.etat === "string" ? raw.etat : undefined,

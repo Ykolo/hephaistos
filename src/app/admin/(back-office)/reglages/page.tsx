@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 import Link from "next/link";
-import { connection } from "next/server";
+import { requireAdminPage } from "@/server/admin-guard";
 import { db } from "@/server/db";
 import { readCompanySettings } from "@/server/services/company";
 import { CompanyForm } from "@/components/admin/company-form";
@@ -32,7 +32,7 @@ export default function CompanySettingsPage() {
 }
 
 async function CompanyContent() {
-  await connection();
+  await requireAdminPage();
   const settings = await readCompanySettings(db);
   const missing = missingLegalFields(settings);
 

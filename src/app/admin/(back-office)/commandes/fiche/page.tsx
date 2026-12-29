@@ -1,7 +1,7 @@
 import { Suspense } from "react";
-import { connection } from "next/server";
 import { notFound } from "next/navigation";
 import Link from "next/link";
+import { requireAdminPage } from "@/server/admin-guard";
 import { db } from "@/server/db";
 import { actorLabel, loadActorNames } from "@/server/services/actors";
 import {
@@ -78,7 +78,7 @@ export default function AdminOrderPage({ searchParams }: { searchParams: SearchP
 }
 
 async function OrderDetail({ searchParams }: { searchParams: SearchParams }) {
-  await connection();
+  await requireAdminPage();
   const { numero } = await searchParams;
   const order = typeof numero === "string" ? await getAdminOrder(db, numero.trim()) : null;
   if (!order) notFound();

@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 import Link from "next/link";
-import { connection } from "next/server";
+import { requireAdminPage } from "@/server/admin-guard";
 import { db } from "@/server/db";
 import { readCompanySettings } from "@/server/services/company";
 import { contentVersions, listContentBlocks, readContentBlock } from "@/server/services/content";
@@ -33,7 +33,7 @@ export default function ContentAdminPage({ searchParams }: { searchParams: Searc
 }
 
 async function ContentAdmin({ searchParams }: { searchParams: SearchParams }) {
-  await connection();
+  await requireAdminPage();
   const { cle } = await searchParams;
   if (typeof cle === "string" && isContentKey(cle)) return <EditBlock contentKey={cle} />;
   return <BlockList />;

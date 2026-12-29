@@ -1,7 +1,7 @@
 import { Suspense } from "react";
 import Link from "next/link";
-import { connection } from "next/server";
 import { notFound } from "next/navigation";
+import { requireAdminPage } from "@/server/admin-guard";
 import { db } from "@/server/db";
 import { readCompanySettings } from "@/server/services/company";
 import { readContentVersion } from "@/server/services/content";
@@ -33,7 +33,7 @@ export default function ContentVersionPage({ searchParams }: { searchParams: Sea
 }
 
 async function VersionDetail({ searchParams }: { searchParams: SearchParams }) {
-  await connection();
+  await requireAdminPage();
   const { cle, v } = await searchParams;
   const version = typeof v === "string" ? Number(v) : NaN;
   if (typeof cle !== "string" || !isContentKey(cle) || !Number.isInteger(version)) notFound();

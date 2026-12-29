@@ -1,7 +1,7 @@
 import { Suspense } from "react";
-import { connection } from "next/server";
 import Form from "next/form";
 import Link from "next/link";
+import { requireAdminPage } from "@/server/admin-guard";
 import { db } from "@/server/db";
 import { actorLabel, loadActorNames } from "@/server/services/actors";
 import {
@@ -46,7 +46,7 @@ function pageHref(search: AuditSearch, page: number): string {
 }
 
 async function AuditLogContent({ searchParams }: { searchParams: SearchParams }) {
-  await connection();
+  await requireAdminPage();
   const search = auditSearchSchema.parse(await searchParams);
   const [{ rows, total, pages }, options] = await Promise.all([
     searchAuditLog(db, search),

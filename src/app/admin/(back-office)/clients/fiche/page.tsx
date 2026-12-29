@@ -1,8 +1,8 @@
 import { Suspense } from "react";
-import { connection } from "next/server";
 import { notFound } from "next/navigation";
 import Link from "next/link";
 import { z } from "zod";
+import { requireAdminPage } from "@/server/admin-guard";
 import { db } from "@/server/db";
 import { ActionError } from "@/server/errors";
 import { actorLabel, loadActorNames } from "@/server/services/actors";
@@ -73,7 +73,7 @@ async function loadRecord(id: unknown) {
 }
 
 async function CustomerDetail({ searchParams }: { searchParams: SearchParams }) {
-  await connection();
+  await requireAdminPage();
   const { id } = await searchParams;
   const record = await loadRecord(id);
   if (!record) notFound();

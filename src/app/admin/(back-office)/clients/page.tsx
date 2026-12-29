@@ -1,7 +1,7 @@
 import { Suspense } from "react";
-import { connection } from "next/server";
 import Form from "next/form";
 import Link from "next/link";
+import { requireAdminPage } from "@/server/admin-guard";
 import { db } from "@/server/db";
 import { searchCustomers } from "@/server/services/customers";
 import { customerSearchSchema, type CustomerSearch } from "@/lib/validation/admin-customer";
@@ -44,7 +44,7 @@ export default function AdminCustomersPage({ searchParams }: { searchParams: Sea
 }
 
 async function Customers({ searchParams }: { searchParams: SearchParams }) {
-  await connection();
+  await requireAdminPage();
   const search = customerSearchSchema.parse(await searchParams);
   const result = await searchCustomers(db, search);
 
