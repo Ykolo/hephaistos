@@ -1,6 +1,6 @@
 import { Suspense } from "react";
-import { connection } from "next/server";
 import Link from "next/link";
+import { requireAdminPage } from "@/server/admin-guard";
 import { db } from "@/server/db";
 import { pendingPreorders } from "@/server/services/dashboard";
 import { parisDaysBetween, pluralDays, type PreorderTiming } from "@/lib/dashboard";
@@ -52,7 +52,7 @@ function TimingBadge({ timing }: { timing: PreorderTiming }) {
 }
 
 async function Preorders() {
-  await connection();
+  await requireAdminPage();
   const now = new Date();
   const preorders = await pendingPreorders(db, now);
 

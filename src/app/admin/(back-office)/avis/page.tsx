@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 import Link from "next/link";
-import { connection } from "next/server";
+import { requireAdminPage } from "@/server/admin-guard";
 import { db } from "@/server/db";
 import { listReviewsForModeration, MODERATION_PAGE_SIZE } from "@/server/services/reviews";
 import { ReviewModeration } from "@/components/admin/review-moderation";
@@ -50,7 +50,7 @@ const dateFmt = new Intl.DateTimeFormat("fr-FR", {
 });
 
 async function ReviewsContent({ searchParams }: { searchParams: SearchParams }) {
-  await connection();
+  await requireAdminPage();
   const raw = await searchParams;
   const search = reviewSearchSchema.parse({
     etat: typeof raw.etat === "string" ? raw.etat : undefined,

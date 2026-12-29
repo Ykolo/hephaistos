@@ -1,7 +1,7 @@
 import { Suspense } from "react";
-import { connection } from "next/server";
 import { notFound } from "next/navigation";
 import Link from "next/link";
+import { requireAdminPage } from "@/server/admin-guard";
 import { db } from "@/server/db";
 import {
   findProductForEdit,
@@ -69,7 +69,7 @@ export default function EditProductPage({
 }
 
 async function EditForm({ params }: { params: Promise<{ slug: string }> }) {
-  await connection();
+  await requireAdminPage();
   const { slug } = await params;
   const product = await findProductForEdit(db, slug);
   if (!product) notFound();

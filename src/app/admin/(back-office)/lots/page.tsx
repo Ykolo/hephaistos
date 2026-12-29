@@ -1,5 +1,5 @@
 import { Suspense } from "react";
-import { connection } from "next/server";
+import { requireAdminPage } from "@/server/admin-guard";
 import { db } from "@/server/db";
 import { listBatches } from "@/server/services/batches";
 import { BatchForm } from "@/components/admin/batch-form";
@@ -26,7 +26,7 @@ export default function BatchesPage() {
 }
 
 async function BatchesContent() {
-  await connection();
+  await requireAdminPage();
 
   const [products, batches] = await Promise.all([
     // Un coffret ne porte pas de lot : il est assemblé à partir de références

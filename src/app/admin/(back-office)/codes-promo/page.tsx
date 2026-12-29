@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 import Link from "next/link";
-import { connection } from "next/server";
+import { requireAdminPage } from "@/server/admin-guard";
 import { db } from "@/server/db";
 import { listDiscounts } from "@/server/services/discounts";
 import { DiscountForm, DiscountToggle, type DiscountFormValues } from "@/components/admin/discount-form";
@@ -37,7 +37,7 @@ function lastDay(endsAt: Date): Date {
 }
 
 async function DiscountsContent({ searchParams }: { searchParams: SearchParams }) {
-  await connection();
+  await requireAdminPage();
   const { modifier } = await searchParams;
   const editId = typeof modifier === "string" ? modifier : null;
 

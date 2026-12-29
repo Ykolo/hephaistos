@@ -13,6 +13,7 @@ depuis `docs/BACKEND.md`.
 | [Commandes et prix](docs/COMMANDES.md)| Appeler le moteur : totaux, commande, annulation      |
 | [Back-office](docs/BACK-OFFICE.md)    | Mode d'emploi non technique de l'administration       |
 | [Plan backend](docs/BACKEND.md)       | Architecture, modèle de données, invariants critiques |
+| [Sécurité](docs/SECURITE.md)          | Contrôles d'accès, vérifications automatiques, audit  |
 
 ## Stack
 

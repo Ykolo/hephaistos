@@ -1,7 +1,7 @@
 import { Suspense } from "react";
-import { connection } from "next/server";
 import { notFound } from "next/navigation";
 import Link from "next/link";
+import { requireAdminPage } from "@/server/admin-guard";
 import { db } from "@/server/db";
 import { getAdminOrder } from "@/server/services/admin-orders";
 import { AddressBlock } from "@/components/admin/order-address";
@@ -31,7 +31,7 @@ export default function PackingSlipPage({ searchParams }: { searchParams: Search
 }
 
 async function PackingSlip({ searchParams }: { searchParams: SearchParams }) {
-  await connection();
+  await requireAdminPage();
   const { numero } = await searchParams;
   const order = typeof numero === "string" ? await getAdminOrder(db, numero.trim()) : null;
   if (!order) notFound();
