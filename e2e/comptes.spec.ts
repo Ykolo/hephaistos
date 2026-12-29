@@ -121,8 +121,11 @@ test("connexion admin vers le back-office, étiquettes groupées et suivi (HEP-7
   await page.context().clearCookies();
   await page.goto(`/commande/confirmation?token=${third.token}`);
   await expect(page.getByRole("heading", { name: "Votre colis est en route." })).toBeVisible();
-  await expect(page.getByText("6A12345678")).toBeVisible();
-  await expect(page.getByText("En cours d'acheminement")).toBeVisible();
-  await expect(page.getByText("12 rue de la Forge")).toBeVisible();
+  // Dans `main` seulement : React dépose d'abord le contenu diffusé dans un
+  // bloc caché hors de `main`, et le texte existe un instant en double.
+  const main = page.getByRole("main");
+  await expect(main.getByText("6A12345678")).toBeVisible();
+  await expect(main.getByText("En cours d'acheminement")).toBeVisible();
+  await expect(main.getByText("12 rue de la Forge")).toBeVisible();
   expect((await page.request.get(sheet!)).status()).toBe(404);
 });
