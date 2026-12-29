@@ -1,4 +1,4 @@
-import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { randomBytes } from "node:crypto";
 import type Stripe from "stripe";
 import { addItem } from "@/server/services/cart";
@@ -159,6 +159,10 @@ describe("le double clic", () => {
       data: { createdAt: new Date(Date.now() - 40 * 60_000) },
     });
 
+    // Une minute plus tard : une commande créée pile à la seconde 0 aurait
+    // sinon la même ancre aux deux tentatives, donc la même clé.
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 60_000 });
+    onTestFinished(() => void vi.useRealTimers());
     const again = await startCheckout(testDb, stripe.gateway, input(cartToken));
 
     expect(again.orderNumber).toBe(first.orderNumber);
