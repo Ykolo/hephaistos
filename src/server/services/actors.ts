@@ -1,11 +1,16 @@
 import type { Tx } from "../db";
-import { LEGACY_LOCAL_ACTOR_ID } from "../admin-guard";
 
 /**
  * Libellé lisible de l'auteur d'une écriture (journal de commande,
  * `AuditLog`). `actorId` est une chaîne libre : soit un id de compte, soit
  * un acteur système préfixé par `@`.
  */
+
+/**
+ * Auteur des écritures faites avant HEP-62, quand l'admin n'avait pas de
+ * compte. Conservé pour afficher correctement l'historique existant.
+ */
+const LEGACY_LOCAL_ACTOR_ID = "local-admin-avant-HEP-62";
 
 const SYSTEM_ACTORS: Record<string, string> = {
   "@stripe": "Stripe",

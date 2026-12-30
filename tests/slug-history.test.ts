@@ -50,7 +50,7 @@ describe("renommer une fiche", () => {
     const { id } = await save(base);
     const result = await save({ ...base, slug: "test-serum-sebo-regulateur" }, id);
 
-    expect(result).toEqual({ id, created: false, previousSlug: "test-serum-regulateur" });
+    expect(result).toEqual({ id, created: false, previousSlug: "test-serum-regulateur", preorderShifts: [] });
     expect(await testDb.product.count({ where: { sku: base.sku } })).toBe(1);
     expect(await resolveProductPath(testDb, "test-serum-regulateur")).toEqual({
       status: "moved",

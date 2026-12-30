@@ -104,8 +104,12 @@ obligatoire**, et elle est annoncée au client **avant** qu'il paie.
 
 > ⚠️ Encaisser tout de suite crée l'obligation de livrer à la date annoncée.
 > Au-delà de 30 jours de retard sans nouvelle date acceptée, le client peut
-> exiger d'être remboursé. Si la date bouge, il faut prévenir tous ceux qui ont
-> précommandé — ce n'est pas du confort, c'est la loi.
+> exiger d'être remboursé.
+
+Si tu changes la date, **chaque client qui attend ce produit reçoit aussitôt un
+mail** avec l'ancienne et la nouvelle date, et la possibilité d'être remboursé.
+La fiche t'indique combien ils sont avant que tu enregistres. Ceux dont la
+commande attend un autre produit encore plus longtemps ne sont pas dérangés.
 
 **Les mentions cosmétiques** — Mode d'emploi, liste INCI des ingrédients,
 précautions.
@@ -200,10 +204,17 @@ boutique propose : la différence, ce sont les paniers en cours.
 
 **Rien ne modifie le stock sans laisser de trace.** Chaque mouvement — vente,
 réception, annulation, correction — est enregistré avec sa date et sa raison.
-Le jour où un chiffre semble faux, l'historique dit pourquoi.
+Le jour où un chiffre semble faux, l'historique, au même endroit, dit pourquoi.
 
 Une **alerte de stock bas** se déclenche au passage sous le seuil défini sur la
-fiche produit. Une fois par franchissement, pas à chaque commande.
+fiche produit : tu reçois un mail. Une fois par franchissement, pas à chaque
+commande.
+
+**Corriger le stock** — Sur la fiche produit, section **Stock** : tape ce que tu
+as compté et la raison (inventaire, casse…). Ne compte pas les produits des
+commandes payées qui attendent leur départ, ils sont déjà retirés. Si une vente
+arrive pendant que tu comptes, la correction est refusée et le nouveau chiffre
+s'affiche. Une réception de marchandise se saisit toujours dans **Lots**.
 
 ---
 
@@ -352,6 +363,10 @@ Chaque changement d'état déclenche **exactement un mail, jamais deux**. La mis
 en préparation n'en envoie aucun : c'est une étape interne, prévenir le client
 n'apporte rien et use sa boîte mail.
 
+Le mail de livraison invite aussi à **laisser un avis**, bon ou mauvais. Le lien
+est propre à la commande : pas besoin de compte. L'avis arrive dans **Avis** et
+n'est publié qu'après ta relecture.
+
 ---
 
 ## La livraison
@@ -420,14 +435,12 @@ directeur de la publication, contact, hébergeur.
 
 ## Ce qui manque encore
 
-- **Le paiement** — le compte Stripe doit être ouvert (dossier société, réseau
-  Cartes Bancaires).
-- **Les mails** — le moteur sait *quel* mail envoyer, mais rien n'est encore
-  expédié.
-- **L'expédition** — les étiquettes sont prêtes mais **simulées** tant que le
-  compte Sendcloud n'est pas branché.
-- **Le tableau de bord** — ventes, alertes de stock, commandes à expédier.
-- Les **factures PDF**, les **exports comptables**.
+Le code est prêt ; il attend des comptes que seule la marque peut ouvrir :
+
+- **Le paiement** — le compte Stripe (dossier société, réseau Cartes Bancaires).
+- **Les mails** — le domaine d'envoi, à valider chez Resend.
+- **L'expédition** — les étiquettes sont **simulées** tant que le compte
+  Sendcloud n'est pas branché.
 
 ---
 

@@ -35,6 +35,8 @@ export type WebhookEffect =
   | { kind: "refund-email"; refundId: string }
   /** Mail d'alerte à la boutique : contestation ouverte, délai de réponse (HEP-60). */
   | { kind: "dispute-email"; disputeId: string }
+  /** Mail à la boutique : ces produits viennent de passer sous leur seuil (HEP-41). */
+  | { kind: "low-stock-email"; productIds: string[] }
   /** Achat à remonter à Meta CAPI / GA4 Measurement Protocol (HEP-95). */
   | { kind: "tracking"; event: "purchase"; orderId: string }
   /** Commande payée : compteurs et événements Brevo, pour les seuls abonnés confirmés (HEP-77). */
@@ -238,6 +240,7 @@ async function confirmPayment(tx: Tx, session: Stripe.Checkout.Session): Promise
   // ordre, sans interblocage (HEP-40).
   const needed = new Map<string, number>();
   const shortages: string[] = [];
+  const lowStock: string[] = [];
   for (const item of order.items) {
     // Produit supprimé depuis la commande : rien à décrémenter, à signaler.
     if (!item.productId) {
@@ -251,10 +254,15 @@ async function confirmPayment(tx: Tx, session: Stripe.Checkout.Session): Promise
   for (const [productId, qty] of [...needed].sort((a, b) => a[0].localeCompare(b[0]))) {
     const change = { productId, qty, reason: "SALE" as const, orderId: order.id, actorId: "@stripe" };
     try {
-      await decrementStock(tx, change);
+      const { crossedLowStockThreshold } = await decrementStock(tx, change);
+      if (crossedLowStockThreshold) lowStock.push(productId);
     } catch (error) {
       if (!(error instanceof ActionError) || error.code !== "OUT_OF_STOCK") throw error;
-      await oversellStock(tx, { ...change, note: "Vendu en rupture : client déjà débité." });
+      const { crossedLowStockThreshold } = await oversellStock(tx, {
+        ...change,
+        note: "Vendu en rupture : client déjà débité.",
+      });
+      if (crossedLowStockThreshold) lowStock.push(productId);
       const product = await tx.product.findUnique({ where: { id: productId }, select: { name: true } });
       shortages.push(product?.name ?? productId);
     }
@@ -265,6 +273,8 @@ async function confirmPayment(tx: Tx, session: Stripe.Checkout.Session): Promise
     await journal(tx, order.id, message);
     effects.push({ kind: "alert", message, orderId: order.id });
   }
+
+  if (lowStock.length > 0) effects.push({ kind: "low-stock-email", productIds: lowStock });
 
   // --- Code promo --------------------------------------------------------------
   const redemption = await redeemDiscount(tx, order.id);

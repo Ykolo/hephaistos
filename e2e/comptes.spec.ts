@@ -141,6 +141,28 @@ test("connexion admin vers le back-office, étiquettes groupées et suivi (HEP-7
     await expect(returns.getByText("Remboursé : 29,90")).toBeVisible();
   }
 
+  // --- Stock corrigé depuis la fiche produit (HEP-41), puis remis ---
+  const readStock = async () =>
+    (await sql<{ stock: number }>(`SELECT stock FROM "Product" WHERE slug = $1`, [E2E_PRODUCT.slug]))[0].stock;
+  const stock = await readStock();
+  await page.goto(`/admin/produits/${E2E_PRODUCT.slug}`);
+  const correct = page.getByRole("button", { name: "Corriger", exact: true });
+  await page.getByLabel("Stock compté").fill(String(stock - 1));
+  await correct.click();
+  await expect(page.getByText("Indiquez la raison", { exact: false })).toBeVisible();
+  // Une erreur ne vide pas la saisie.
+  await expect(page.getByLabel("Stock compté")).toHaveValue(String(stock - 1));
+  await page.getByLabel("Raison").fill("Flacon cassé (e2e)");
+  await correct.click();
+  await expect(page.getByText(`Stock corrigé : ${stock - 1}.`)).toBeVisible();
+  await expect(page.getByRole("heading", { name: `Stock : ${stock - 1}` })).toBeVisible();
+  await expect(page.getByText("Flacon cassé (e2e)").first()).toBeVisible();
+  await page.getByLabel("Stock compté").fill(String(stock));
+  await page.getByLabel("Raison").fill("Remise en état (e2e)");
+  await correct.click();
+  await expect(page.getByText(`Stock corrigé : ${stock}.`)).toBeVisible();
+  expect(await readStock()).toBe(stock);
+
   // --- La page du client, sans compte ; la planche, elle, lui est fermée ---
   await sql(
     `INSERT INTO "ShipmentEvent" (id, "shipmentId", message, at)

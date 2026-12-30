@@ -1,13 +1,24 @@
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { decrementStock, stockFromMovements } from "@/server/services/stock";
-import { shiftPreorderDate, listPreorderCustomers } from "@/server/services/catalog";
+import { upsertProduct } from "@/server/services/catalog";
+import { countWaitingPreorders } from "@/server/services/preorders";
+import { sendPreorderShiftEmails } from "@/server/order-emails";
+import { outboxForTests } from "@/server/email";
+import type { OrderStatus, Product } from "@/generated/prisma/client";
 import { productFormSchema } from "@/lib/validation/product";
 import { preorderNotice, formatLongDate } from "@/lib/dates";
 import { cleanupTestProducts, createTestProduct, testDb } from "./helpers/db";
 
-beforeEach(cleanupTestProducts);
-afterAll(async () => {
+const DOMAIN = "@hep42.example.test";
+
+async function cleanup() {
+  await testDb.order.deleteMany({ where: { email: { endsWith: DOMAIN } } });
   await cleanupTestProducts();
+}
+
+beforeEach(cleanup);
+afterAll(async () => {
+  await cleanup();
   await testDb.$disconnect();
 });
 
@@ -128,52 +139,129 @@ describe("précommande — mention affichée au client", () => {
 });
 
 describe("précommande — décalage de date", () => {
-  it("enregistre la nouvelle date et journalise le décalage", async () => {
-    const product = await createTestProduct({
-      stock: 0,
-      availability: "PREORDER",
-    });
-    const first = new Date(inDays(30));
-    await testDb.product.update({
-      where: { id: product.id },
-      data: { preorderShipsAt: first },
-    });
+  const FIRST = new Date("2027-03-01T00:00:00Z");
+  const LATER = new Date("2027-04-15T00:00:00Z");
+  const LATEST = new Date("2027-06-01T00:00:00Z");
 
-    const next = new Date(inDays(60));
-    const result = await shiftPreorderDate(
-      testDb,
-      product.slug,
-      next,
-      "admin-test",
-    );
+  async function preorderProduct(preorderShipsAt = FIRST) {
+    const product = await createTestProduct({ stock: 0, availability: "PREORDER" });
+    return testDb.product.update({ where: { id: product.id }, data: { preorderShipsAt, volumeMl: 30 } });
+  }
 
-    expect(result.previous?.toISOString().slice(0, 10)).toBe(
-      first.toISOString().slice(0, 10),
-    );
-    expect(result.next).toEqual(next);
-
-    const log = await testDb.auditLog.findFirstOrThrow({
-      where: { entityId: product.id, action: "preorder.shift" },
+  async function order(products: Product[], status: OrderStatus = "PAID", preorderShipsAt = FIRST, email = "client") {
+    const id = crypto.randomUUID();
+    const address = { firstName: "Jules", lastName: "F", line1: "1 rue X", postalCode: "75011", city: "Paris", country: "FR" };
+    return testDb.order.create({
+      data: {
+        number: `HEP42-${id.slice(0, 8)}`,
+        publicToken: `hep42-${id}`,
+        email: `${email}${DOMAIN}`,
+        status,
+        subtotalCents: 2000,
+        shippingCents: 0,
+        taxCents: 333,
+        totalCents: 2000,
+        shippingAddress: address,
+        billingAddress: address,
+        isPreorder: true,
+        preorderShipsAt,
+        items: {
+          create: products.map((p) => ({
+            productId: p.id,
+            nameSnapshot: p.name,
+            skuSnapshot: p.sku,
+            priceCentsSnapshot: 2000,
+            qty: 1,
+          })),
+        },
+      },
     });
-    expect(log.diff).toMatchObject({ clientsAPrevenir: 0 });
+  }
+
+  /** Comme l'enregistrement de la fiche dans l'admin. */
+  function save(product: Product, changes: Partial<Parameters<typeof upsertProduct>[1]>) {
+    const { slug, sku, name, description, tagline, category, kind, status, availability, priceCents, volumeMl } = product;
+    const { weightGrams, preorderShipsAt, usage, inci, precautions, seoTitle, seoDescription } = product;
+    const data = {
+      slug, sku, name, description, tagline, category, kind, status, availability, priceCents,
+      volumeMl: volumeMl ?? 30,
+      weightGrams, preorderShipsAt, usage, inci, precautions, seoTitle, seoDescription, ...changes,
+    };
+    return testDb.$transaction((tx) => upsertProduct(tx, data, "admin-test", product.id));
+  }
+
+  const dateOf = async (id: string) => (await testDb.order.findUniqueOrThrow({ where: { id } })).preorderShipsAt;
+
+  it("chaque commande en attente reçoit la date, y compris deux du même client", async () => {
+    const product = await preorderProduct();
+    const paid = await order([product]);
+    const preparing = await order([product], "PREPARING");
+    const shipped = await order([product], "SHIPPED");
+    const canceled = await order([product], "CANCELED");
+    expect(await countWaitingPreorders(testDb, product.id)).toBe(2);
+
+    const { preorderShifts } = await save(product, { preorderShipsAt: LATER });
+
+    expect(preorderShifts.map((s) => s.orderId).sort()).toEqual([paid.id, preparing.id].sort());
+    expect(preorderShifts[0].previous).toEqual(FIRST);
+    expect(await dateOf(paid.id)).toEqual(LATER);
+    expect(await dateOf(preparing.id)).toEqual(LATER);
+    expect(await dateOf(shipped.id)).toEqual(FIRST);
+    expect(await dateOf(canceled.id)).toEqual(FIRST);
+
+    const event = await testDb.orderEvent.findFirstOrThrow({ where: { orderId: paid.id } });
+    expect(event).toMatchObject({ from: "PAID", to: "PAID", actorId: "admin-test" });
+    expect(event.note).toContain("1 mars 2027 → 15 avril 2027");
   });
 
-  it("refuse de décaler un produit qui n'est pas en précommande", async () => {
-    const product = await createTestProduct({
-      stock: 5,
-      availability: "IN_STOCK",
-    });
-
-    await expect(
-      shiftPreorderDate(testDb, product.slug, new Date(inDays(30)), "admin-test"),
-    ).rejects.toMatchObject({ code: "VALIDATION" });
+  it("même date : personne n'est dérangé et le journal reste vide", async () => {
+    const product = await preorderProduct();
+    await order([product]);
+    // Un objet Date distinct, comme celui que produit le formulaire.
+    const { preorderShifts } = await save(product, { preorderShipsAt: new Date(FIRST) });
+    expect(preorderShifts).toEqual([]);
+    expect(await testDb.auditLog.count({ where: { entityId: product.id } })).toBe(0);
   });
 
-  it("ne renvoie personne à prévenir tant qu'aucune commande n'existe", async () => {
-    const product = await createTestProduct({
-      stock: 0,
-      availability: "PREORDER",
-    });
-    expect(await listPreorderCustomers(testDb, product.id)).toEqual([]);
+  it("une commande déjà retenue plus longtemps par un autre produit ne bouge pas", async () => {
+    const product = await preorderProduct();
+    const slower = await preorderProduct(LATEST);
+    const both = await order([product, slower], "PAID", LATEST);
+    expect((await save(product, { preorderShipsAt: LATER })).preorderShifts).toEqual([]);
+    expect(await dateOf(both.id)).toEqual(LATEST);
+  });
+
+  it("date avancée : la commande avance jusqu'au produit le plus lent", async () => {
+    const product = await preorderProduct(LATEST);
+    const other = await preorderProduct(LATER);
+    const both = await order([product, other], "PAID", LATEST);
+    expect((await save(product, { preorderShipsAt: FIRST })).preorderShifts).toHaveLength(1);
+    expect(await dateOf(both.id)).toEqual(LATER);
+  });
+
+  it("produit passé en stock : la date promise reste celle de la commande", async () => {
+    const product = await preorderProduct();
+    const waiting = await order([product]);
+    const { preorderShifts } = await save(product, { availability: "IN_STOCK", preorderShipsAt: null });
+    expect(preorderShifts).toEqual([]);
+    expect(await dateOf(waiting.id)).toEqual(FIRST);
+  });
+
+  it("un mail par commande, avec les deux dates et le droit au remboursement", async () => {
+    const product = await preorderProduct();
+    const a = await order([product], "PAID", FIRST, "a");
+    await order([product], "PAID", FIRST, "b");
+    const { preorderShifts } = await save(product, { preorderShipsAt: LATER });
+
+    const before = outboxForTests().length;
+    await sendPreorderShiftEmails(preorderShifts);
+    const sent = outboxForTests().slice(before);
+
+    expect(sent.map((m) => m.to).sort()).toEqual([`a${DOMAIN}`, `b${DOMAIN}`]);
+    const mail = sent.find((m) => m.to === `a${DOMAIN}`)!;
+    expect(mail.subject).toContain(a.number);
+    expect(mail.text).toContain("1 mars 2027");
+    expect(mail.text).toContain("15 avril 2027");
+    expect(mail.text).toContain("vous rembourserons intégralement");
   });
 });

@@ -5,6 +5,8 @@ import { addItem } from "@/server/services/cart";
 import { startCheckout, type CheckoutGateway, type CheckoutSessionRef } from "@/server/services/checkout";
 import { handleStripeEvent } from "@/server/services/payment-webhook";
 import { findInvoiceForDownload } from "@/server/services/invoices";
+import { outboxForTests } from "@/server/email";
+import { sendLowStockAlert } from "@/server/stock-emails";
 import type { Address } from "@/lib/validation/address";
 import {
   chooseTestShipping,
@@ -193,6 +195,43 @@ describe("checkout.session.completed", () => {
     );
     expect((await testDb.order.findUniqueOrThrow({ where: { id: order.id } })).status).toBe("PENDING");
     expect((await testDb.product.findUniqueOrThrow({ where: { id: product.id } })).stock).toBe(10);
+  });
+});
+
+describe("alerte de stock bas (HEP-41)", () => {
+  const lowStock = (effects: { kind: string }[]) => effects.filter((e) => e.kind === "low-stock-email");
+
+  it("part au franchissement du seuil, et pas quand le stock y était déjà", async () => {
+    const pay = async (stock: number) => {
+      const { product, order, cart } = await checkedOut({ stock, qty: 2 });
+      const session = paidSession(order, cart.id, { payment_intent: `pi_test_${order.id}` });
+      const { effects } = await handleStripeEvent(testDb, stripeEvent("checkout.session.completed", session));
+      return { product, effects };
+    };
+    // Seuil des produits de test : 5.
+    const crossed = await pay(6);
+    expect(lowStock(crossed.effects)).toEqual([{ kind: "low-stock-email", productIds: [crossed.product.id] }]);
+    expect(lowStock((await pay(5)).effects)).toEqual([]);
+
+    // Le mail lui-même, à la boutique, avec le lien de la fiche.
+    const before = outboxForTests().length;
+    await sendLowStockAlert([crossed.product.id]);
+    const [mail] = outboxForTests().slice(before);
+    expect(mail.subject).toBe(`Stock bas — ${crossed.product.name}`);
+    expect(mail.text).toContain("il en reste 4 (seuil d'alerte : 5)");
+    expect(mail.text).toContain(`/admin/produits/${crossed.product.slug}`);
+
+    // Réassorti avant l'envoi : plus rien à dire.
+    await testDb.product.update({ where: { id: crossed.product.id }, data: { stock: 50 } });
+    await sendLowStockAlert([crossed.product.id]);
+    expect(outboxForTests()).toHaveLength(before + 1);
+  });
+
+  it("part aussi quand la vente finit en rupture", async () => {
+    const { product, order, cart } = await checkedOut({ stock: 9, qty: 7 });
+    await testDb.product.update({ where: { id: product.id }, data: { stock: 6 } });
+    const { effects } = await handleStripeEvent(testDb, stripeEvent("checkout.session.completed", paidSession(order, cart.id)));
+    expect(lowStock(effects)).toEqual([{ kind: "low-stock-email", productIds: [product.id] }]);
   });
 });
 

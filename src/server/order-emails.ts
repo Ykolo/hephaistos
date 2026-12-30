@@ -1,5 +1,6 @@
 import { after } from "next/server";
 import { orderPickupPoint, pickupLabel } from "@/lib/pickup-point";
+import { reviewRoutes } from "@/lib/routes";
 import { db } from "./db";
 import { sendTransactional, type SendStatus } from "./emails/send";
 import {
@@ -9,6 +10,8 @@ import {
   type TemplateData,
   type TemplateName,
 } from "./emails/templates";
+import { captureError } from "./observability";
+import type { PreorderShift } from "./services/preorders";
 import { absoluteUrl } from "./site-url";
 
 /**
@@ -24,6 +27,7 @@ import { absoluteUrl } from "./site-url";
 /** Ceux qui ne racontent pas une transition : ils ont leur propre point d'envoi. */
 const OTHER_TEMPLATES = [
   "mot-de-passe-oublie",
+  "precommande-decalee",
   "retour-demande",
   "retour-accepte",
   "retour-etiquette",
@@ -96,11 +100,14 @@ async function dataFor(
   template: OrderTemplate,
   orderId: string,
   order: OrderEmailData,
+  publicToken: string,
 ): Promise<TemplateData[OrderTemplate]> {
   switch (template) {
     case "commande-expediee":
     case "precommande-expediee":
       return { order, shipment: await latestShipment(orderId) };
+    case "commande-livree":
+      return { order, reviewUrl: absoluteUrl(reviewRoutes.form({ commande: publicToken })) };
     case "commande-annulee":
       return { order, ...(await cancellation(orderId)) };
     case "remboursement":
@@ -127,7 +134,7 @@ export async function sendOrderEmail(orderId: string, template: string): Promise
   try {
     const order = await db.order.findUnique({ where: { id: orderId }, select: ORDER_SELECT });
     if (!order) return "skipped";
-    const data = await dataFor(template, orderId, toOrderEmailData(order));
+    const data = await dataFor(template, orderId, toOrderEmailData(order), order.publicToken);
     return await sendTransactional(template, order.email, data, { orderId });
   } catch {
     console.warn(`[email] ${template} (commande ${orderId}) : lecture de la commande impossible`);
@@ -148,4 +155,22 @@ export function queueOrderEmail(orderId: string, template: string | null): void 
   } catch {
     void task();
   }
+}
+
+/** Un mail par commande dont la date d'expédition a changé (HEP-42). Ne lève jamais. */
+export async function sendPreorderShiftEmails(shifts: readonly PreorderShift[]): Promise<void> {
+  for (const { orderId, previous } of shifts) {
+    try {
+      const order = await db.order.findUnique({ where: { id: orderId }, select: ORDER_SELECT });
+      if (!order) continue;
+      await sendTransactional("precommande-decalee", order.email, { order: toOrderEmailData(order), previous }, { orderId });
+    } catch (error) {
+      // Un client débité qui n'apprend pas le report : à rattraper à la main.
+      captureError(error, { mail: "precommande-decalee", orderId });
+    }
+  }
+}
+
+export function queuePreorderShiftEmails(shifts: readonly PreorderShift[]): void {
+  if (shifts.length > 0) after(() => sendPreorderShiftEmails(shifts));
 }
