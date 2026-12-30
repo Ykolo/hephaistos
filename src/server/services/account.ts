@@ -96,6 +96,7 @@ export async function getAccountOrder(tx: Tx, userId: string, number: string) {
           trackingUrl: true,
           shippedAt: true,
           deliveredAt: true,
+          events: { select: { message: true, at: true } },
         },
       },
       invoice: { select: { number: true } },

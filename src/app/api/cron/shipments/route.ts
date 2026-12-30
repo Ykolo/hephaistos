@@ -1,5 +1,6 @@
 import { db } from "@/server/db";
 import { captureCritical } from "@/server/observability";
+import { queueOrderEmail } from "@/server/order-emails";
 import { shippingGateway } from "@/server/sendcloud";
 import { retryPendingShipments } from "@/server/services/shipments";
 
@@ -18,7 +19,9 @@ export async function GET(request: Request) {
   }
 
   try {
-    return Response.json({ ok: true, ...(await retryPendingShipments(db, shippingGateway())) });
+    const { mails, ...counts } = await retryPendingShipments(db, shippingGateway());
+    for (const { orderId, template } of mails) queueOrderEmail(orderId, template);
+    return Response.json({ ok: true, ...counts });
   } catch (error) {
     captureCritical("cron", error, { cron: "shipments" });
     return Response.json({ ok: false, error: "La relance des étiquettes a échoué." }, { status: 500 });

@@ -55,7 +55,7 @@ const SAMPLES: { [K in TemplateName]: TemplateData[K] } = {
   "precommande-enregistree": { order: { ...ORDER, preorderShipsAt: new Date("2027-02-15T09:00:00Z") } },
   "commande-expediee": {
     order: ORDER,
-    shipment: { carrier: "colissimo", trackingNumber: "6A12345678901", trackingUrl: "https://suivi.example/6A12345678901" },
+    shipment: { carrier: "colissimo", trackingNumber: "6A12345678901" },
   },
   "precommande-expediee": { order: ORDER, shipment: null },
   "commande-livree": { order: ORDER },
@@ -170,18 +170,18 @@ describe("précommande", () => {
 });
 
 describe("colis parti", () => {
-  it("transporteur, numéro et lien de suivi du transporteur", () => {
+  it("transporteur, numéro, et lien vers notre page de suivi (HEP-72)", () => {
     const mail = render("commande-expediee");
     expect(mail.subject).toBe("Votre commande HF-2026-0042 est en route");
     expect(mail.text).toContain("Transporteur — Colissimo");
     expect(mail.text).toContain("Numéro de suivi — 6A12345678901");
-    expect(mail.text).toContain("Suivre mon colis : https://suivi.example/6A12345678901");
+    expect(mail.text).toContain("Suivre mon colis : https://hephaistosparis.com/commande/confirmation?token=");
   });
 
   it("sans expédition enregistrée : la page de suivi de la commande", () => {
     const mail = render("commande-expediee", { order: ORDER, shipment: null });
     expect(mail.text).not.toContain("Transporteur");
-    expect(mail.text).toContain("Suivre ma commande : https://hephaistosparis.com/commande/confirmation");
+    expect(mail.text).toContain("Suivre mon colis : https://hephaistosparis.com/commande/confirmation");
   });
 });
 

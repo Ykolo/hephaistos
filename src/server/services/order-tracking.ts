@@ -21,6 +21,7 @@ export async function findShipmentsByPublicToken(tx: Tx, token: string) {
       trackingUrl: true,
       shippedAt: true,
       deliveredAt: true,
+      events: { select: { message: true, at: true } },
     },
   });
 }

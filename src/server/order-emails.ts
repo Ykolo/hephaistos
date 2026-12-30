@@ -64,7 +64,7 @@ async function latestShipment(orderId: string): Promise<ShipmentEmailData | null
   return db.shipment.findFirst({
     where: { orderId, state: "ANNOUNCED" },
     orderBy: { createdAt: "desc" },
-    select: { carrier: true, trackingNumber: true, trackingUrl: true },
+    select: { carrier: true, trackingNumber: true },
   });
 }
 

@@ -13,17 +13,20 @@ import {
   type AnnounceRequest,
   type ShippingGateway,
 } from "../sendcloud";
+import { carrierTrackingUrl } from "@/lib/order-tracking";
+import { quickFilterWhere } from "./admin-orders";
 import { readCompanySettings } from "./company";
+import { advanceOrder } from "./orders";
 
 /**
- * Colis (HEP-69) : demande d'étiquette, réessai, annulation, suivi.
+ * Colis (HEP-69, HEP-72) : demande d'étiquette, réessai, annulation, suivi.
  *
  * Deux règles gouvernent ce fichier.
  *
  * **Une commande n'est jamais bloquée par Sendcloud.** La demande est
  * enregistrée d'abord (`PENDING`), l'appel part ensuite, hors transaction. Une
- * panne laisse un colis à redemander ; l'état de la commande, lui, n'en dépend
- * pas : Jules peut toujours expédier à la main.
+ * panne laisse un colis à redemander, et Jules peut toujours expédier à la main.
+ * L'étiquette obtenue, elle, passe la commande en « expédiée » (HEP-72).
  *
  * **Une étiquette n'est jamais payée deux fois.** Chaque colis porte une
  * référence, rejouée à l'identique tant que la réponse est inconnue : Sendcloud
@@ -40,16 +43,28 @@ const SHIPPABLE = ["PAID", "PREPARING"] as const;
 /** Un colis dans un de ces états en interdit un second. */
 const ACTIVE = ["PENDING", "ANNOUNCED", "FAILED"] as const;
 
-function isShippable(status: string): boolean {
-  return (SHIPPABLE as readonly string[]).includes(status);
+type ShippableOrder = { status: string; shipments: readonly { state: string; shippedAt: Date | null }[] };
+
+/**
+ * Commande qui attend une étiquette : payée et pas partie, ou déjà « expédiée »
+ * mais dont l'étiquette a été annulée depuis. Une commande ne revient jamais en
+ * arrière (`ORDER_TRANSITIONS`) : c'est le colis annulé qui dit qu'il en faut un.
+ */
+function isShippable({ status, shipments }: ShippableOrder): boolean {
+  if ((SHIPPABLE as readonly string[]).includes(status)) return true;
+  return (
+    status === "SHIPPED" &&
+    shipments.some((s) => s.shippedAt !== null && (s.state === "CANCELED" || s.state === "CANCELING"))
+  );
 }
 
 /** Commande à expédier, et aucun colis en cours. */
-export function canCreateShipment(order: { status: string; shipments: readonly { state: string }[] }): boolean {
-  return isShippable(order.status) && !order.shipments.some((s) => (ACTIVE as readonly string[]).includes(s.state));
+export function canCreateShipment(order: ShippableOrder): boolean {
+  return isShippable(order) && !order.shipments.some((s) => (ACTIVE as readonly string[]).includes(s.state));
 }
 
-async function lockOrder(tx: Tx, orderId: string): Promise<void> {
+/** Verrou pris **avant** toute écriture sur un colis, partout : même ordre, pas d'interblocage. */
+export async function lockOrder(tx: Tx, orderId: string): Promise<void> {
   await tx.$queryRaw`SELECT id FROM "Order" WHERE id = ${orderId} FOR UPDATE`;
 }
 
@@ -161,6 +176,13 @@ export type ShipmentResult = {
   error: string | null;
 };
 
+/** Mail à envoyer après le commit, désigné par la transition de la commande. */
+export type OrderMail = { orderId: string; template: string };
+export type ShipmentOutcome = ShipmentResult & { mail: OrderMail | null };
+
+const mailFor = (orderId: string, template: string | null): OrderMail | null =>
+  template ? { orderId, template } : null;
+
 /**
  * Demande une étiquette pour une commande payée.
  *
@@ -171,7 +193,7 @@ export async function createShipment(
   db: PrismaClient,
   gateway: ShippingGateway,
   input: { orderId: string; weightGrams: number; actorId: string },
-): Promise<ShipmentResult> {
+): Promise<ShipmentOutcome> {
   const { orderId, weightGrams, actorId } = input;
   const shipmentId = await db.$transaction(async (tx) => {
     // Double clic : la seconde demande attend ici, puis voit le colis.
@@ -184,12 +206,12 @@ export async function createShipment(
         shippingCarrier: true,
         shipments: {
           orderBy: { createdAt: "asc" },
-          select: { id: true, state: true, pickupPointId: true, pickupPointData: true },
+          select: { id: true, state: true, shippedAt: true, pickupPointId: true, pickupPointData: true },
         },
       },
     });
     if (!order) throw new ActionError("NOT_FOUND", "Cette commande est introuvable.");
-    if (!isShippable(order.status)) {
+    if (!isShippable(order)) {
       throw new ActionError("INVALID_TRANSITION", "Seule une commande payée et pas encore expédiée reçoit une étiquette.");
     }
     if (order.shipments.some((s) => (ACTIVE as readonly string[]).includes(s.state))) {
@@ -229,7 +251,7 @@ export async function retryShipment(
   db: PrismaClient,
   gateway: ShippingGateway,
   input: { shipmentId: string; actorId: string },
-): Promise<ShipmentResult> {
+): Promise<ShipmentOutcome> {
   const { count } = await db.shipment.updateMany({
     where: { id: input.shipmentId, state: { in: ["PENDING", "FAILED"] } },
     data: { state: "PENDING", attempts: 0 },
@@ -244,15 +266,26 @@ async function announce(
   gateway: ShippingGateway,
   shipmentId: string,
   actorId: string,
-): Promise<ShipmentResult> {
+): Promise<ShipmentOutcome> {
   const shipment = await db.shipment.findUniqueOrThrow({
     where: { id: shipmentId },
-    include: { order: { select: { number: true, email: true, status: true, shippingAddress: true } } },
+    include: {
+      order: {
+        select: {
+          number: true,
+          email: true,
+          status: true,
+          shippingAddress: true,
+          shipments: { select: { state: true, shippedAt: true } },
+        },
+      },
+    },
   });
+  const { orderId } = shipment;
 
   let parcel: AnnouncedParcel;
   try {
-    if (!isShippable(shipment.order.status)) {
+    if (!isShippable(shipment.order)) {
       // Expédiée à la main ou annulée pendant la panne. Une étiquette existe
       // peut-être si une réponse s'est perdue : on le dit, on n'en crée pas.
       throw new SendcloudError(
@@ -267,7 +300,15 @@ async function announce(
     return recordFailure(db, shipment, error, actorId);
   }
 
-  await db.$transaction(async (tx) => {
+  const template = await db.$transaction(async (tx) => {
+    // L'état lu ensuite est stable : sans ce verrou, une annulation simultanée
+    // ferait échouer la transition, et perdre une étiquette déjà payée.
+    await lockOrder(tx, orderId);
+    const order = await tx.order.findUniqueOrThrow({
+      where: { id: orderId },
+      select: { status: true, shipments: { select: { state: true, shippedAt: true } } },
+    });
+    const leaving = isShippable(order);
     // Conditionné à `PENDING` : deux tentatives simultanées obtiennent le même
     // colis, une seule l'inscrit au journal.
     const { count } = await tx.shipment.updateMany({
@@ -282,13 +323,35 @@ async function announce(
         status: parcel.status,
         attempts: { increment: 1 },
         lastError: null,
+        ...(leaving ? { shippedAt: new Date() } : {}),
       },
     });
-    if (count === 0) return;
+    if (count === 0) return null;
     const tracking = parcel.trackingNumber ? ` Suivi ${parcel.trackingNumber}.` : "";
-    await journal(tx, shipment.orderId, actorId, `Étiquette créée.${tracking}`);
+    if (!leaving) {
+      // Annulée ou remboursée pendant l'appel : l'étiquette existe, elle se paie.
+      const warning = "Étiquette créée alors que la commande n'est plus à expédier : à annuler.";
+      await journal(tx, orderId, actorId, `${warning}${tracking}`);
+      return null;
+    }
+    return markShipped(tx, orderId, actorId, `Étiquette créée.${tracking}`);
   });
-  return { shipmentId, state: "ANNOUNCED", error: null };
+  return { shipmentId, state: "ANNOUNCED", error: null, mail: mailFor(orderId, template) };
+}
+
+/**
+ * Passe la commande en « expédiée ». Déjà expédiée (étiquette refaite, numéro
+ * ajouté après coup), elle garde son état et le client ne reçoit pas de second
+ * mail : la page de suivi, elle, montre le nouveau colis.
+ */
+async function markShipped(tx: Tx, orderId: string, actorId: string, note: string): Promise<string | null> {
+  const { status } = await tx.order.findUniqueOrThrow({ where: { id: orderId }, select: { status: true } });
+  if (status === "SHIPPED") {
+    await journal(tx, orderId, actorId, note);
+    return null;
+  }
+  const actor = actorId === "@systeme" ? ({ kind: "system" } as const) : ({ kind: "admin", id: actorId } as const);
+  return advanceOrder(tx, { orderId, to: "SHIPPED", actor, note });
 }
 
 async function recordFailure(
@@ -296,9 +359,10 @@ async function recordFailure(
   shipment: Pick<Shipment, "id" | "orderId" | "attempts">,
   error: SendcloudError,
   actorId: string,
-): Promise<ShipmentResult> {
+): Promise<ShipmentOutcome> {
   const state = error.kind === "unavailable" && shipment.attempts + 1 < MAX_ATTEMPTS ? "PENDING" : "FAILED";
   await db.$transaction(async (tx) => {
+    await lockOrder(tx, shipment.orderId);
     const { count } = await tx.shipment.updateMany({
       where: { id: shipment.id, state: "PENDING" },
       data: {
@@ -313,7 +377,7 @@ async function recordFailure(
     if (count > 0) await journal(tx, shipment.orderId, actorId, `Étiquette non créée : ${error.message}`);
   });
   captureError(error, { shipmentId: shipment.id, sendcloud: error.kind });
-  return { shipmentId: shipment.id, state, error: error.message };
+  return { shipmentId: shipment.id, state, error: error.message, mail: null };
 }
 
 /** Redemande les étiquettes restées sans réponse. Appelé par le cron. */
@@ -321,16 +385,17 @@ export async function retryPendingShipments(
   db: PrismaClient,
   gateway: ShippingGateway,
   now: Date = new Date(),
-): Promise<{ announced: number; pending: number; failed: number }> {
+): Promise<{ announced: number; pending: number; failed: number; mails: OrderMail[] }> {
   const due = await db.shipment.findMany({
     where: { state: "PENDING", updatedAt: { lt: new Date(now.getTime() - RETRY_AFTER_MS) } },
     orderBy: { updatedAt: "asc" },
     take: RETRY_BATCH,
     select: { id: true },
   });
-  const result = { announced: 0, pending: 0, failed: 0 };
+  const result = { announced: 0, pending: 0, failed: 0, mails: [] as OrderMail[] };
   for (const { id } of due) {
-    const { state } = await announce(db, gateway, id, "@systeme");
+    const { state, mail } = await announce(db, gateway, id, "@systeme");
+    if (mail) result.mails.push(mail);
     if (state === "ANNOUNCED") result.announced++;
     else if (state === "FAILED") result.failed++;
     else {
@@ -366,6 +431,7 @@ export async function cancelShipment(
   }
 
   await db.$transaction(async (tx) => {
+    await lockOrder(tx, shipment.orderId);
     const { count } = await tx.shipment.updateMany({ where: { id: shipmentId, state: shipment.state }, data: { state } });
     if (count === 0) return;
     await journal(
@@ -379,4 +445,141 @@ export async function cancelShipment(
     });
   });
   return { shipmentId, state, error: null };
+}
+
+// --- Suivi saisi à la main (HEP-72) ------------------------------------------
+
+/**
+ * Repli quand l'étiquette vient d'ailleurs (guichet, site du transporteur,
+ * Sendcloud en panne) : enregistre le numéro et passe la commande en
+ * « expédiée ». Sert aussi à corriger un numéro déjà saisi à la main, ou à
+ * compléter un colis que Sendcloud a rendu sans numéro.
+ */
+export async function recordManualTracking(
+  db: PrismaClient,
+  input: { orderId: string; carrier: string; trackingNumber: string; actorId: string },
+): Promise<ShipmentOutcome> {
+  const { orderId, carrier, trackingNumber, actorId } = input;
+  return db.$transaction(async (tx) => {
+    await lockOrder(tx, orderId);
+    const order = await tx.order.findUnique({
+      where: { id: orderId },
+      select: {
+        status: true,
+        shippingMethod: true,
+        shippingAddress: true,
+        shipments: { orderBy: { createdAt: "asc" } },
+      },
+    });
+    if (!order) throw new ActionError("NOT_FOUND", "Cette commande est introuvable.");
+    if (![...SHIPPABLE, "SHIPPED"].includes(order.status)) {
+      throw new ActionError("INVALID_TRANSITION", "Un numéro de suivi se saisit sur une commande payée et pas encore livrée.");
+    }
+    const announced = order.shipments.findLast((s) => s.state === "ANNOUNCED");
+    if (announced?.sendcloudParcelId && announced.trackingNumber) {
+      throw new ActionError("ALREADY_PROCESSED", "Ce colis a déjà un numéro, donné par Sendcloud. Annulez l'étiquette pour en saisir un autre.");
+    }
+
+    const address = addressSchema.safeParse(order.shippingAddress);
+    const data = {
+      carrier,
+      trackingNumber,
+      trackingUrl: carrierTrackingUrl(carrier, trackingNumber, address.success ? address.data.postalCode : null),
+      state: "ANNOUNCED" as const,
+      lastError: null,
+    };
+    // Colis en attente ou refusé : le même colis, parti autrement. Sinon il
+    // resterait à relancer, et une étiquette serait payée pour rien.
+    const open = announced ?? order.shipments.findLast((s) => ["DRAFT", "PENDING", "FAILED"].includes(s.state));
+    const { id } = open
+      ? await tx.shipment.update({
+          where: { id: open.id },
+          data: { ...data, shippedAt: open.shippedAt ?? new Date() },
+          select: { id: true },
+        })
+      : await tx.shipment.create({
+          data: { ...data, orderId, method: order.shippingMethod ?? "HOME", shippedAt: new Date() },
+          select: { id: true },
+        });
+    await tx.auditLog.create({
+      data: { actorId, entity: "Shipment", entityId: id, action: "manual-tracking", diff: { orderId, carrier, trackingNumber } },
+    });
+    const unanswered = open?.state === "PENDING" ? " Une étiquette Sendcloud était en attente : à vérifier chez eux." : "";
+    const template = await markShipped(tx, orderId, actorId, `Suivi saisi à la main : ${trackingNumber}.${unanswered}`);
+    return { shipmentId: id, state: "ANNOUNCED" as const, error: null, mail: mailFor(orderId, template) };
+  });
+}
+
+// --- Étiquettes groupées (HEP-72) --------------------------------------------
+
+export type BatchLabels = {
+  /** Colis étiquetés, à imprimer, dans l'ordre d'arrivée des commandes. */
+  shipmentIds: string[];
+  problems: { number: string; message: string }[];
+};
+
+/** Demandes menées de front : assez pour ne pas attendre, assez peu pour Sendcloud. */
+const BATCH_CONCURRENCY = 5;
+
+/**
+ * Une étiquette par commande choisie. Celles qui en ont déjà une sont reprises
+ * telles quelles : resélectionner les mêmes commandes réimprime, sans repayer.
+ * Un échec n'arrête pas les autres, sauf une panne de Sendcloud.
+ */
+export async function createShipmentsBatch(
+  db: PrismaClient,
+  gateway: ShippingGateway,
+  input: { orderIds: string[]; actorId: string },
+  now: Date = new Date(),
+): Promise<BatchLabels & { mails: OrderMail[] }> {
+  const orders = await db.order.findMany({
+    where: { id: { in: input.orderIds } },
+    orderBy: [{ createdAt: "asc" }, { number: "asc" }],
+    select: {
+      id: true,
+      number: true,
+      shipments: { where: { state: "ANNOUNCED" }, select: { id: true, sendcloudParcelId: true } },
+    },
+  });
+  // La même pile que l'écran : une précommande dont la date n'est pas venue
+  // ne part pas parce qu'une case a été cochée.
+  const due = await db.order.findMany({
+    where: { AND: [{ id: { in: input.orderIds } }, quickFilterWhere("a-expedier", now)] },
+    select: { id: true },
+  });
+  const dueIds = new Set(due.map((o) => o.id));
+
+  let outage = false;
+  const mails: OrderMail[] = [];
+  const one = async (order: (typeof orders)[number]): Promise<{ id: string } | { message: string }> => {
+    const existing = order.shipments.find((s) => s.sendcloudParcelId);
+    if (existing) return { id: existing.id };
+    if (order.shipments.length > 0) return { message: "Suivi saisi à la main : pas d'étiquette à imprimer." };
+    if (!dueIds.has(order.id)) return { message: "Pas à expédier aujourd'hui." };
+    if (outage) return { message: "Non demandée : Sendcloud ne répond pas." };
+    const weightGrams = await estimateOrderWeight(db, order.id);
+    if (weightGrams === null) return { message: "Poids inconnu : créez l'étiquette depuis la fiche." };
+    try {
+      const result = await createShipment(db, gateway, { orderId: order.id, weightGrams, actorId: input.actorId });
+      if (result.mail) mails.push(result.mail);
+      if (result.state === "PENDING") outage = true;
+      return result.state === "ANNOUNCED" ? { id: result.shipmentId } : { message: result.error ?? "Étiquette non créée." };
+    } catch (error) {
+      if (error instanceof ActionError) return { message: error.message };
+      // Un bug sur une commande ne doit pas cacher les étiquettes déjà payées.
+      captureError(error, { orderId: order.id, batch: "labels" });
+      return { message: "Erreur inattendue : ouvrez la fiche." };
+    }
+  };
+
+  const shipmentIds: string[] = [];
+  const problems: BatchLabels["problems"] = [];
+  for (let i = 0; i < orders.length; i += BATCH_CONCURRENCY) {
+    const chunk = orders.slice(i, i + BATCH_CONCURRENCY);
+    (await Promise.all(chunk.map(one))).forEach((result, j) => {
+      if ("id" in result) shipmentIds.push(result.id);
+      else problems.push({ number: chunk[j].number, message: result.message });
+    });
+  }
+  return { shipmentIds, problems, mails };
 }

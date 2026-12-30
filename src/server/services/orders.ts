@@ -398,7 +398,9 @@ export type OrderActor =
   /** Tâche automatique : cron, relance, expiration. */
   | { kind: "system" }
   /** Webhook Stripe — la seule source de vérité du paiement (HEP-59). */
-  | { kind: "stripe" };
+  | { kind: "stripe" }
+  /** Étiquette et suivi du colis (HEP-72). */
+  | { kind: "sendcloud" };
 
 export function actorIdOf(actor: OrderActor): string {
   switch (actor.kind) {
@@ -410,6 +412,8 @@ export function actorIdOf(actor: OrderActor): string {
       return "@systeme";
     case "stripe":
       return "@stripe";
+    case "sendcloud":
+      return "@sendcloud";
   }
 }
 
@@ -572,6 +576,33 @@ export async function transitionOrder(
     TRANSITION_EMAIL[input.to];
 
   return { from, to: input.to, changed: true, email };
+}
+
+const PARCEL_PATH = ["PAID", "PREPARING", "SHIPPED", "DELIVERED"] as const satisfies readonly OrderStatus[];
+
+/**
+ * Fait suivre à la commande l'état de son colis (HEP-72), en passant par
+ * chaque étape de la table de transitions : une étiquette créée sur une
+ * commande « payée » journalise aussi « en préparation ».
+ *
+ * Ne recule jamais, et ne touche pas à une commande annulée ou remboursée :
+ * rend alors `null`, comme quand elle y est déjà. Sinon, le mail de l'étape
+ * atteinte, et d'elle seule. L'appelant tient le verrou de la commande.
+ */
+export async function advanceOrder(
+  tx: Tx,
+  input: { orderId: string; to: "SHIPPED" | "DELIVERED"; actor: OrderActor; note: string },
+): Promise<string | null> {
+  const { status } = await tx.order.findUniqueOrThrow({ where: { id: input.orderId }, select: { status: true } });
+  const path: readonly OrderStatus[] = PARCEL_PATH;
+  const from = path.indexOf(status);
+  if (from === -1) return null;
+  let email: string | null = null;
+  for (const to of path.slice(from + 1, path.indexOf(input.to) + 1)) {
+    const note = to === input.to ? input.note : undefined;
+    ({ email } = await transitionOrder(tx, { orderId: input.orderId, to, actor: input.actor, note }));
+  }
+  return email;
 }
 
 /** Libellés français, pour des messages d'erreur lisibles par Jules. */

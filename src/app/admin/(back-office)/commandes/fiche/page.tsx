@@ -435,6 +435,11 @@ async function OrderDetail({ searchParams }: { searchParams: SearchParams }) {
             <OrderShipments
               orderId={order.id}
               canCreate={canCreateShipment(order)}
+              canTrackByHand={
+                ["PAID", "PREPARING", "SHIPPED"].includes(order.status) &&
+                !order.shipments.some((s) => s.state === "ANNOUNCED" && s.sendcloudParcelId && s.trackingNumber)
+              }
+              defaultCarrier={order.shippingCarrier}
               estimatedGrams={await estimateOrderWeight(db, order.id)}
               shipments={order.shipments.map((s) => ({
                 id: s.id,

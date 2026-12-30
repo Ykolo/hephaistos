@@ -71,6 +71,9 @@ export const adminRoutes = {
   order: (number: string) => `/admin/commandes/fiche?numero=${encodeURIComponent(number)}`,
   /** PDF, relayé par le serveur : Sendcloud exige nos clés pour le servir. */
   shippingLabel: (shipmentId: string) => `/api/etiquettes/${encodeURIComponent(shipmentId)}`,
+  /** Plusieurs étiquettes en un PDF (HEP-72) : planche A4, ou une par page. */
+  shippingLabels: (shipmentIds: readonly string[], format: "a4" | "a6") =>
+    `/api/etiquettes?colis=${shipmentIds.join(",")}&format=${format}`,
   packingSlip: (number: string) =>
     `/admin/commandes/preparation?numero=${encodeURIComponent(number)}`,
   /** Textes éditables (HEP-81) : la liste, l'éditeur d'un texte, une version archivée. */

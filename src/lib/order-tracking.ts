@@ -63,6 +63,58 @@ export function safeTrackingUrl(url: string | null | undefined): string | null {
   }
 }
 
+/**
+ * Page de suivi du transporteur, pour un numéro saisi à la main (HEP-72).
+ * Mondial Relay la refuse sans le code postal du destinataire.
+ */
+export function carrierTrackingUrl(carrier: string, number: string, postalCode: string | null): string | null {
+  const code = encodeURIComponent(number);
+  if (carrier === "colissimo") return `https://www.laposte.fr/outils/suivre-vos-envois?code=${code}`;
+  if (carrier === "mondial_relay" && postalCode) {
+    return `https://www.mondialrelay.fr/suivi-de-colis/?numeroExpedition=${code}&codePostal=${encodeURIComponent(postalCode)}`;
+  }
+  return null;
+}
+
+/**
+ * Statuts de Sendcloud, dits au client. Un statut absent d'ici n'est **pas
+ * montré** : la liste n'est pas confirmée par leur documentation, et mieux vaut
+ * une étape de moins qu'un message technique en anglais.
+ */
+const PARCEL_EVENTS: Record<string, string> = {
+  "announced": "Colis annoncé au transporteur",
+  "announced: not collected": "Colis annoncé au transporteur",
+  "ready to send": "Étiquette créée",
+  "shipment picked up by driver": "Pris en charge par le transporteur",
+  "en route to sorting center": "En route vers le centre de tri",
+  "at sorting centre": "Au centre de tri",
+  "being sorted": "Au centre de tri",
+  "sorted": "Trié, en route",
+  "parcel en route": "En cours d'acheminement",
+  "driver en route": "En cours de livraison",
+  "awaiting customer pickup": "Disponible au point de retrait",
+  "delivery attempt failed": "Livraison tentée, sans succès",
+  "delivery delayed": "Livraison retardée",
+  "unable to deliver": "Livraison impossible",
+  "refused by recipient": "Colis refusé",
+  "returned to sender": "Retourné à l'expéditeur",
+  "delivered": "Livré",
+  "shipment collected by customer": "Retiré par vos soins",
+};
+
+export type ParcelEvent = { label: string; at: Date };
+
+/** Historique lisible, du plus récent au plus ancien, sans étape répétée d'affilée. */
+export function parcelHistory(events: readonly { message: string; at: Date }[]): ParcelEvent[] {
+  const known = events
+    .flatMap(({ message, at }) => {
+      const label = PARCEL_EVENTS[message.trim().toLowerCase()];
+      return label ? [{ label, at }] : [];
+    })
+    .sort((a, b) => a.at.getTime() - b.at.getTime());
+  return known.filter((e, i) => e.label !== known[i - 1]?.label).reverse();
+}
+
 /** Adresse figée d'une commande (JSON), lue avec prudence : rien n'y est garanti. */
 export type OrderAddressLines = string[];
 

@@ -526,10 +526,25 @@ model Shipment {
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @default(now()) @updatedAt
 
+  events ShipmentEvent[]
+
   @@index([orderId])
   @@index([trackingNumber])
   // Colis à redemander à Sendcloud (cron).
   @@index([state, updatedAt])
+}
+
+/// Historique du colis chez le transporteur (HEP-72), montré au client.
+/// L'unicité absorbe les webhooks rejoués.
+model ShipmentEvent {
+  id         String   @id @default(uuid())
+  shipment   Shipment @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
+  shipmentId String
+  /// Libellé brut de Sendcloud, traduit à l'affichage.
+  message    String
+  at         DateTime
+
+  @@unique([shipmentId, message, at])
 }
 
 model ShippingRate {
