@@ -1,13 +1,13 @@
-import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { randomBytes } from "node:crypto";
 import { auth } from "@/server/auth";
 import { CART_COOKIE } from "@/server/cart-session";
-import { outboxForTests } from "@/server/email";
 import { resetRateLimitsForTests } from "@/server/ratelimit";
 import { attachGuestOrders } from "@/server/services/account";
 import { MAX_QTY_PER_LINE } from "@/server/services/cart";
 import { mergeCartsOnSignIn } from "@/server/services/cart-merge";
 import { cleanupTestProducts, createTestProduct, testDb } from "./helpers/db";
+import { mailTo } from "./helpers/mail";
 
 /**
  * Parcours client (HEP-63) et fusion du panier (HEP-49). Les definitions of
@@ -31,10 +31,6 @@ function ip(cookie?: string) {
   const h = new Headers({ "x-real-ip": `10.${n()}.${n()}.${n()}` });
   if (cookie) h.set("cookie", cookie);
   return h;
-}
-
-function lastMailTo(email: string, subjectStart: string) {
-  return [...outboxForTests()].reverse().find((m) => m.to === email && m.subject.startsWith(subjectStart));
 }
 
 function linkIn(text: string): URL {
@@ -81,7 +77,7 @@ async function guestOrder(email: string) {
 /** Compte inscrit et vérifié par le vrai parcours ; renvoie son cookie de session. */
 async function verifiedAccount(email = newEmail()) {
   await auth.api.signUpEmail({ body: { name: "Client", email, password: PASSWORD }, headers: ip() });
-  const token = linkIn(lastMailTo(email, "Confirmez")!.text).searchParams.get("token")!;
+  const token = linkIn((await mailTo(email, "Confirmez")).text).searchParams.get("token")!;
   await auth.api.verifyEmail({ query: { token } });
   return email;
 }
@@ -271,7 +267,7 @@ describe("commandes passées sans compte (HEP-63)", () => {
     // Compte créé, adresse non prouvée : la commande reste orpheline.
     expect((await testDb.order.findUniqueOrThrow({ where: { id: order.id } })).userId).toBeNull();
 
-    const token = linkIn(lastMailTo(email, "Confirmez")!.text).searchParams.get("token")!;
+    const token = linkIn((await mailTo(email, "Confirmez")).text).searchParams.get("token")!;
     await auth.api.verifyEmail({ query: { token } });
 
     const user = await testDb.user.findUniqueOrThrow({ where: { email } });
@@ -296,7 +292,7 @@ describe("ne jamais révéler qu'une adresse a un compte", () => {
     });
     expect(a.status).toBe(b.status);
     expect(Object.keys(await a.json()).sort()).toEqual(Object.keys(await b.json()).sort());
-    expect(lastMailTo(existing, "Vous avez déjà un compte")).toBeDefined();
+    expect(await mailTo(existing, "Vous avez déjà un compte")).toBeDefined();
   });
 
   it("« mot de passe oublié » répond pareil pour une adresse inconnue", async () => {
@@ -318,13 +314,7 @@ describe("réinitialisation du mot de passe", () => {
     const email = await verifiedAccount();
     await auth.api.requestPasswordReset({ body: { email, redirectTo: "/reinitialiser" }, headers: ip() });
     // Lien de l'email : …/reset-password/<jeton>?callbackURL=/reinitialiser
-    // L'envoi part en arrière-plan et lit d'abord les mentions légales (HEP-66) :
-    // on attend qu'il arrive dans la boîte d'envoi plutôt que de supposer qu'il y est déjà.
-    const mail = await vi.waitFor(() => {
-      const found = lastMailTo(email, "Réinitialiser");
-      if (!found) throw new Error("mail de réinitialisation pas encore envoyé");
-      return found;
-    });
+    const mail = await mailTo(email, "Réinitialiser");
     const token = linkIn(mail.text).pathname.split("/").pop()!;
 
     await auth.api.resetPassword({ body: { token, newPassword: "un tout nouveau mot de passe" } });

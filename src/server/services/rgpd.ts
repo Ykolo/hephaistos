@@ -1,6 +1,7 @@
 import { createHmac } from "node:crypto";
 import { Prisma, type DataRequestKind, type DataRequestStatus } from "@/generated/prisma/client";
 import { ANONYMIZED_EMAIL_DOMAIN } from "@/lib/customers";
+import { purgeEmails } from "./outbox";
 import { RETENTION } from "@/lib/retention";
 import type { Tx } from "../db";
 import { ActionError } from "../errors";
@@ -88,7 +89,7 @@ export const EXPORT_FORMAT = "hephaistos-export-v1";
  * client peut demander, mais qui se relisent avant d'être transmises).
  */
 export async function exportSubjectData(tx: Tx, subject: DataSubject, now: Date = new Date()) {
-  const [user, orders, reviews, subscriber, messages, customer] = await Promise.all([
+  const [user, orders, reviews, subscriber, messages, customer, emails] = await Promise.all([
     subject.userId
       ? tx.user.findUnique({
           where: { id: subject.userId },
@@ -179,6 +180,11 @@ export async function exportSubjectData(tx: Tx, subject: DataSubject, now: Date 
       where: { email: sameEmail(subject.email) },
       select: { name: true, ordersCount: true, totalSpentCents: true, firstOrderAt: true, lastOrderAt: true },
     }),
+    tx.email.findMany({
+      where: { to: sameEmail(subject.email) },
+      orderBy: { createdAt: "asc" },
+      select: { subject: true, status: true, createdAt: true, sentAt: true },
+    }),
   ]);
 
   return {
@@ -204,6 +210,7 @@ export async function exportSubjectData(tx: Tx, subject: DataSubject, now: Date 
     reviews,
     newsletter: subscriber,
     messages,
+    emails,
     retention: RETENTION,
   };
 }
@@ -338,6 +345,10 @@ export async function eraseSubject(tx: Tx, subject: DataSubject, now: Date = new
   }
 
   // 2. Ce qui n'a aucune obligation de conservation : effacé.
+  // Journal des mails : par adresse, et par commande si elle a changé depuis.
+  await tx.email.deleteMany({
+    where: { OR: [{ to: sameEmail(subject.email) }, { orderId: { in: orders.map((o) => o.id) } }] },
+  });
   const reviews = await tx.review.deleteMany({ where: { email: sameEmail(subject.email) } });
   const messages = await tx.message.deleteMany({ where: { email: sameEmail(subject.email) } });
   const newsletter = await tx.subscriber.deleteMany({ where: { email: sameEmail(subject.email) } });
@@ -475,5 +486,6 @@ export async function purgeExpiredData(tx: Tx, now: Date = new Date()) {
   const dataRequests = await tx.dataRequest.deleteMany({
     where: { createdAt: { lt: monthsAgo(now, RETENTION.dataRequestYears * 12) } },
   });
-  return { carts: carts.count, auditLogs: auditLogs.count, dataRequests: dataRequests.count };
+  const emails = await purgeEmails(tx, now);
+  return { carts: carts.count, auditLogs: auditLogs.count, dataRequests: dataRequests.count, emails };
 }

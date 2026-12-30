@@ -8,7 +8,7 @@ import { action } from "../action";
 import { ActionError } from "../errors";
 import { RATE_LIMITS } from "../ratelimit";
 import { db } from "../db";
-import { sendEmail } from "../email";
+import { deliverEmail } from "../emails/deliver";
 import { currentIpHash } from "../ip";
 import { onNewsletterUnsubscribed } from "../marketing";
 import { absoluteUrl } from "../site-url";
@@ -42,9 +42,9 @@ export const subscribeNewsletter = action(
         unsubUrl: absoluteUrl(`/desinscription?token=${outcome.unsubToken}`),
         unsubPostUrl: absoluteUrl(`/api/newsletter/unsubscribe?token=${outcome.unsubToken}`),
       });
-      // `sendEmail` alerte déjà Sentry sur un échec ; l'inscription reste en
+      // `deliverEmail` alerte déjà Sentry sur un échec ; l'inscription reste en
       // attente et le visiteur pourra redemander un lien.
-      after(() => sendEmail(mail).catch(() => undefined));
+      after(() => deliverEmail(mail, { template: "newsletter-confirmation", keepContent: false }).then(() => undefined));
     }
 
     return { pending: true };

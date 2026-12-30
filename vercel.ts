@@ -73,6 +73,9 @@ export const config: VercelConfig = {
     // Étiquettes restées sans réponse de Sendcloud (HEP-69). Filet quotidien :
     // la fiche commande permet de relancer tout de suite.
     { path: "/api/cron/shipments", schedule: "30 5 * * *" },
+    // Mails refusés par Resend (HEP-66). Filet quotidien : trois essais
+    // immédiats, puis chaque mail qui part écoule aussi la file.
+    { path: "/api/cron/mails", schedule: "0 6 * * *" },
   ],
 
   headers: [

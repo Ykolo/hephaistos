@@ -99,7 +99,13 @@ consentement requis.
 
 ### Échec d'envoi Resend
 
-Couvert par le canal `email` dès que HEP-66 appellera `captureCritical`.
+Canal `email`, dans trois cas : un mail refusé après ses trois premiers essais
+(il reste en file), un mail abandonné au bout de trois jours, un mail de
+commande rejeté par la boîte du client. Le détail est dans `/admin/mails`.
+
+Les rebonds arrivent par le webhook `https://<domaine>/api/resend/webhook`, à
+créer chez Resend (événements `delivered`, `bounced`, `complained`, `failed`,
+`suppressed`) ; son secret va dans `RESEND_WEBHOOK_SECRET`.
 
 ## Vérifier que ça marche
 

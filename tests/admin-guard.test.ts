@@ -33,7 +33,7 @@ const {
 } = await import("@/server/admin-guard");
 const { saveOrderNote } = await import("@/server/actions/admin-orders");
 const { reorder } = await import("@/server/actions/admin-products");
-const { outboxForTests } = await import("@/server/email");
+const { mailTo } = await import("./helpers/mail");
 const { resetRateLimitsForTests } = await import("@/server/ratelimit");
 const { testDb } = await import("./helpers/db");
 
@@ -54,8 +54,8 @@ function ip() {
 /** Compte vérifié et connecté ; renvoie le cookie de session. */
 async function signedInAccount(email = newEmail()) {
   await auth.api.signUpEmail({ body: { name: "Admin de test", email, password: PASSWORD }, headers: ip() });
-  const message = [...outboxForTests()].reverse().find((m) => m.to === email);
-  const token = new URL(message!.text.match(/https?:\/\/\S+/)![0]).searchParams.get("token")!;
+  const message = await mailTo(email);
+  const token = new URL(message.text.match(/https?:\/\/\S+/)![0]).searchParams.get("token")!;
   await auth.api.verifyEmail({ query: { token } });
   const response = await auth.api.signInEmail({
     body: { email, password: PASSWORD },

@@ -73,8 +73,8 @@ model Product {
   promotions   Promotion[]
   priceChanges PriceChange[]
   /// Anciennes URL, redirigées en permanence vers la fiche (HEP-100).
-  slugHistory ProductSlugHistory[]
-  reviews     Review[]
+  slugHistory  ProductSlugHistory[]
+  reviews      Review[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -301,6 +301,7 @@ model Order {
   refunds     Refund[]
   disputes    Dispute[]
   reviews     Review[]
+  emails      Email[]
 
   createdAt DateTime  @default(now())
   paidAt    DateTime?
@@ -943,6 +944,33 @@ model ConsentRecord {
   @@index([consentId, createdAt])
 }
 
+/// File d'attente et journal des mails (HEP-66). `text` et `html` ne vivent
+/// que le temps de l'envoi, et jamais pour un mail qui porte un lien secret.
+model Email {
+  id            String      @id @default(uuid())
+  template      String
+  to            String
+  subject       String
+  text          String?
+  html          String?
+  replyTo       String?
+  status        EmailStatus @default(PENDING)
+  attempts      Int         @default(0)
+  nextAttemptAt DateTime? // réservation pendant un essai, prochaine échéance ensuite
+  lastError     String?
+  dedupeKey     String?     @unique // un événement, un mail
+  providerId    String?     @unique // identifiant Resend, pour les rebonds
+  order         Order?      @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  orderId       String?
+  createdAt     DateTime    @default(now())
+  sentAt        DateTime?
+
+  @@index([status, nextAttemptAt])
+  @@index([createdAt])
+  @@index([orderId])
+  @@index([to])
+}
+
 model AuditLog {
   id        String   @id @default(uuid())
   actorId   String?
@@ -1059,6 +1087,16 @@ enum DiscountType {
   FIXED
   PERCENT
   FREE_SHIPPING
+}
+
+enum EmailStatus {
+  PENDING
+  SENT
+  DELIVERED
+  BOUNCED
+  COMPLAINED
+  FAILED
+  SKIPPED // clé Resend absente : volontairement non envoyé
 }
 
 enum SubscriberStatus {

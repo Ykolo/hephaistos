@@ -14,7 +14,7 @@ import { sendLowStockAlert } from "./stock-emails";
  * remboursements (`payment-gateways.ts`).
  *
  * Chaque effet est isolé : un mail qui échoue n'empêche pas l'alerte suivante.
- * `sendEmail` alerte déjà sur son propre échec (canal `email`).
+ * `deliverEmail` alerte déjà sur son propre échec (canal `email`).
  */
 export async function runWebhookEffects(effects: WebhookEffect[], eventId: string): Promise<void> {
   for (const effect of effects) {

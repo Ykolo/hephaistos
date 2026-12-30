@@ -29,6 +29,7 @@ import {
 import { CreateReturnForm, OrderReturns } from "@/components/admin/order-returns";
 import { returnLines } from "@/lib/returns";
 import { returnGateway } from "@/server/sendcloud";
+import { EMAIL_STATUS_LABEL, listOrderEmails } from "@/server/services/outbox";
 import { returnOverview } from "@/server/services/returns";
 import { refundBalance, type RefundLine } from "@/lib/refund";
 import { OrderShipments } from "@/components/admin/order-shipments";
@@ -86,7 +87,7 @@ async function OrderDetail({ searchParams }: { searchParams: SearchParams }) {
   const { numero } = await searchParams;
   const order = typeof numero === "string" ? await getAdminOrder(db, numero.trim()) : null;
   if (!order) notFound();
-  const returns = await returnOverview(db, order.id);
+  const [returns, emails] = await Promise.all([returnOverview(db, order.id), listOrderEmails(db, order.id)]);
   const actorNames = await loadActorNames(db, [
     ...order.events.map((e) => e.actorId),
     ...returns.returns.map((r) => r.actorId),
@@ -512,6 +513,32 @@ async function OrderDetail({ searchParams }: { searchParams: SearchParams }) {
                 deliveredAt: s.deliveredAt && dateTime.format(s.deliveredAt),
               }))}
             />
+          </section>
+
+          <section>
+            <h2 className={heading}>Mails</h2>
+            {emails.length === 0 ? (
+              <p className="m-0 text-[13px] text-muted-ink">Aucun mail enregistré.</p>
+            ) : (
+              <ul className="m-0 grid list-none gap-2 p-0 text-[13px]">
+                {emails.map((m) => (
+                  <li key={m.id}>
+                    <span className="tabular-nums text-[12px] text-muted-ink">{dateTime.format(m.createdAt)}</span>
+                    {" · "}
+                    {m.subject}
+                    {" · "}
+                    <span className={["FAILED", "BOUNCED", "COMPLAINED"].includes(m.status) ? "text-red-700" : "text-muted-ink"}>
+                      {EMAIL_STATUS_LABEL[m.status]}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {emails.some((m) => m.status === "FAILED" || m.status === "PENDING") && (
+              <Link href={`${adminRoutes.emails}?q=${encodeURIComponent(order.number)}`} className="mt-2 inline-block text-[12.5px] underline underline-offset-4">
+                Renvoyer un mail non parti
+              </Link>
+            )}
           </section>
 
           <section>

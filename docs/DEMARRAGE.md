@@ -226,14 +226,15 @@ E2E_BROWSERS=all TEST_ON_NEON_BRANCH=1 bun run test:e2e   # + Firefox, WebKit, m
 bun run test:e2e -- e2e/comptes.spec.ts          # arguments passés à Playwright
 ```
 
-`bun run test:e2e` crée une base d'exécution, y ajoute un produit en stock
-(`e2e-serum`) et les comptes de recette (`TEST_*_PASSWORD` de `.env.local`),
+`bun run test:e2e` crée une base d'exécution, y ajoute ses propres
+produits (`e2e/data.ts` : trois produits, un coffret, une précommande, deux codes promo) et les comptes de recette (`TEST_*_PASSWORD` de `.env.local`),
 lance `next dev` sur le port 3105 (`E2E_PORT`) **sur cette base**, puis la
 détruit. La base de dev n'est jamais touchée.
 
 Stripe est simulé (`E2E_FAKE_STRIPE=1`, `src/server/stripe-fake.ts`) : le
 parcours va jusqu'à la redirection vers `checkout.stripe.com`, interceptée par
-le test, et vérifie en base la commande `PENDING` et ses montants. Le drapeau
+le test, puis confirme (ou refuse) le paiement par la vraie route du webhook,
+avec une signature tirée à chaque exécution. Aucun mail ne part. Le drapeau
 est refusé en production et avec une clé live. L'admin de recette est dispensé
 de TOTP pour la durée des parcours (`ADMIN_2FA_EXEMPT_EMAILS`).
 

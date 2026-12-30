@@ -1,10 +1,10 @@
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { auth } from "@/server/auth";
 import { assertAdmin, assertUser } from "@/server/auth-guards";
-import { outboxForTests } from "@/server/email";
 import { ActionError } from "@/server/errors";
 import { resetRateLimitsForTests } from "@/server/ratelimit";
 import { testDb } from "./helpers/db";
+import { mailTo } from "./helpers/mail";
 
 /**
  * Authentification (HEP-62) — la definition of done, cas par cas :
@@ -33,11 +33,8 @@ async function signUp(email: string, headers = requestHeaders()) {
 }
 
 /** Lien de vérification « envoyé » à `email`, lu dans la boîte d'envoi de test. */
-function verificationToken(email: string): string {
-  const message = [...outboxForTests()]
-    .reverse()
-    .find((m) => m.to === email && m.subject.startsWith("Confirmez"));
-  if (!message) throw new Error(`Aucun email de vérification pour ${email}`);
+async function verificationToken(email: string): Promise<string> {
+  const message = await mailTo(email, "Confirmez");
   const url = message.text.match(/https?:\/\/\S+/)?.[0];
   const token = url && new URL(url).searchParams.get("token");
   if (!token) throw new Error("Lien de vérification sans jeton");
@@ -46,7 +43,7 @@ function verificationToken(email: string): string {
 
 async function signUpAndVerify(email: string) {
   await signUp(email);
-  await auth.api.verifyEmail({ query: { token: verificationToken(email) } });
+  await auth.api.verifyEmail({ query: { token: await verificationToken(email) } });
 }
 
 /** Connexion, puis cookie de session prêt à renvoyer. */
@@ -103,7 +100,7 @@ describe("inscription et vérification d'email", () => {
     // Haché (scrypt), jamais en clair.
     expect(account.password).not.toContain(PASSWORD);
 
-    expect(() => verificationToken(email)).not.toThrow();
+    await expect(verificationToken(email)).resolves.toBeTruthy();
   });
 
   it("refuse la connexion tant que l'adresse n'est pas confirmée", async () => {

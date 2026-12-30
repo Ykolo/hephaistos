@@ -11,7 +11,7 @@ import { afterAll, beforeEach, describe, expect, it } from "vitest";
  */
 
 const { auth } = await import("@/server/auth");
-const { outboxForTests } = await import("@/server/email");
+const { mailTo } = await import("./helpers/mail");
 const { resetRateLimitsForTests } = await import("@/server/ratelimit");
 const { GET: exportSales } = await import("@/app/admin/(back-office)/exports/ventes/route");
 const { GET: exportCustomers } = await import("@/app/admin/(back-office)/exports/clients/route");
@@ -35,8 +35,8 @@ function ip() {
 /** Compte vérifié et connecté ; renvoie le cookie de session. */
 async function signedInAccount(email = newEmail()) {
   await auth.api.signUpEmail({ body: { name: "Compte de test", email, password: PASSWORD }, headers: ip() });
-  const message = [...outboxForTests()].reverse().find((m) => m.to === email);
-  const token = new URL(message!.text.match(/https?:\/\/\S+/)![0]).searchParams.get("token")!;
+  const message = await mailTo(email);
+  const token = new URL(message.text.match(/https?:\/\/\S+/)![0]).searchParams.get("token")!;
   await auth.api.verifyEmail({ query: { token } });
   const response = await auth.api.signInEmail({
     body: { email, password: PASSWORD },

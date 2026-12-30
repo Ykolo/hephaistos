@@ -70,6 +70,7 @@ Source unique : `src/lib/retention.ts`. La politique de confidentialité (texte 
 | Panier sans commande | 90 jours sans activité | cron `/api/cron/retention` |
 | Inscription newsletter non confirmée | 30 jours | cron `/api/cron/newsletter` (HEP-67) |
 | Journal d'activité (`AuditLog`) | 12 mois | cron `/api/cron/retention` |
+| Journal des mails (`Email`) | 12 mois ; contenu effacé dès l'envoi, 30 jours si le mail n'est jamais parti | cron `/api/cron/retention` |
 | Registre des demandes RGPD | 5 ans | cron `/api/cron/retention` |
 | Commandes et factures | 10 ans | — (anonymisées à la demande) |
 

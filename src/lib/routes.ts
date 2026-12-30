@@ -71,6 +71,8 @@ export const adminRoutes = {
   login: "/admin/connexion",
   security: "/admin/securite",
   auditLog: "/admin/journal",
+  /** Journal des mails (HEP-66). */
+  emails: "/admin/mails",
   /** Registre et traitement des demandes RGPD (HEP-68). */
   rgpd: "/admin/rgpd",
   rgpdExport: "/api/admin/rgpd/export",

@@ -19,7 +19,7 @@ let currentHeaders = new Headers();
 vi.mock("next/headers", () => ({ headers: async () => currentHeaders }));
 
 const { auth } = await import("@/server/auth");
-const { outboxForTests } = await import("@/server/email");
+const { mailTo } = await import("./helpers/mail");
 const { resetRateLimitsForTests } = await import("@/server/ratelimit");
 const { createOrder, transitionOrder } = await import("@/server/services/orders");
 const { addItem } = await import("@/server/services/cart");
@@ -269,8 +269,8 @@ describe("garde et journal", () => {
   async function signedIn(email: string) {
     const ip = new Headers({ "x-real-ip": `10.74.${Math.floor(Math.random() * 250)}.1` });
     await auth.api.signUpEmail({ body: { name: "Compte de test", email, password: PASSWORD }, headers: ip });
-    const message = [...outboxForTests()].reverse().find((m) => m.to === email);
-    const token = new URL(message!.text.match(/https?:\/\/\S+/)![0]).searchParams.get("token")!;
+    const message = await mailTo(email);
+    const token = new URL(message.text.match(/https?:\/\/\S+/)![0]).searchParams.get("token")!;
     await auth.api.verifyEmail({ query: { token } });
     const response = await auth.api.signInEmail({
       body: { email, password: PASSWORD },

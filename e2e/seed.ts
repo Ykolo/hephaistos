@@ -18,7 +18,7 @@
 import { execFileSync } from "node:child_process";
 import { PrismaClient } from "../src/generated/prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
-import { E2E_PRODUCT } from "./data";
+import { E2E_BALM, E2E_BUNDLE, E2E_CREAM, E2E_PREORDER, E2E_PRODUCT, E2E_PROMO } from "./data";
 
 async function main() {
   const url = process.env.DIRECT_URL ?? process.env.DATABASE_URL;
@@ -31,22 +31,37 @@ async function main() {
   }
 
   const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: url }) });
-  const data = {
-    sku: E2E_PRODUCT.sku,
-    name: E2E_PRODUCT.name,
+  const common = {
     tagline: "Produit réservé aux tests end-to-end",
     description: "Créé par e2e/seed.ts. N'existe que sur les bases de test.",
     category: "TREATMENT" as const,
-    priceCents: E2E_PRODUCT.priceCents,
     weightGrams: 100,
     status: "PUBLISHED" as const,
     availability: "IN_STOCK" as const,
     stock: 1000,
     position: -1,
   };
-  await db.product.upsert({ where: { slug: E2E_PRODUCT.slug }, update: data, create: { slug: E2E_PRODUCT.slug, ...data } });
+  type Item = { slug: string; sku: string; name: string; priceCents: number };
+  const put = async ({ slug, sku, name, priceCents }: Item, extra: object = {}) => {
+    const data = { ...common, sku, name, priceCents, ...extra };
+    return db.product.upsert({ where: { slug }, update: data, create: { slug, ...data } });
+  };
+  const components = [await put(E2E_PRODUCT), await put(E2E_CREAM), await put(E2E_BALM)];
+  const bundle = await put(E2E_BUNDLE, { kind: "BUNDLE", stock: 0 });
+  await db.bundleComponent.createMany({
+    data: components.map((c) => ({ bundleId: bundle.id, componentId: c.id })),
+    skipDuplicates: true,
+  });
+  await put(E2E_PREORDER, { availability: "PREORDER", stock: 0, preorderShipsAt: new Date(E2E_PREORDER.shipsAt) });
+  await db.discount.createMany({
+    data: [
+      { code: E2E_PROMO.valid, type: "PERCENT", value: 1000 },
+      { code: E2E_PROMO.expired, type: "PERCENT", value: 1000, endsAt: new Date("2020-01-01") },
+    ],
+    skipDuplicates: true,
+  });
   await db.$disconnect();
-  console.log(`✓ Produit E2E ${E2E_PRODUCT.slug} en stock`);
+  console.log(`✓ Produits, coffret, précommande et codes promo E2E`);
 
   execFileSync("node", ["node_modules/tsx/dist/cli.mjs", "scripts/seed-test-accounts.ts"], { stdio: "inherit" });
 }

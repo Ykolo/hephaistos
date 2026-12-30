@@ -51,6 +51,7 @@ commande, lot…).
 | **Codes promo**     | Créer, suspendre, suivre les utilisations           |
 | **Livraison**       | Changer un tarif de port, le seuil d'offre          |
 | **Messages**        | Les messages du formulaire de contact               |
+| **Mails**           | Ce qui est parti, renvoyer ce qui a échoué         |
 | **Réglages**        | Société, mentions légales, TVA, pays livrés         |
 | **Journal**         | Voir qui a modifié quoi, et quand                   |
 | **Sécurité**        | État de la double authentification                  |
@@ -366,6 +367,16 @@ n'apporte rien et use sa boîte mail.
 Le mail de livraison invite aussi à **laisser un avis**, bon ou mauvais. Le lien
 est propre à la commande : pas besoin de compte. L'avis arrive dans **Avis** et
 n'est publié qu'après ta relecture.
+
+L'écran **Mails** liste tout ce que le site envoie. Un mail refusé est retenté
+tout seul pendant trois jours ; « Renvoyer » relance tout de suite. À regarder :
+
+- **Adresse en erreur** : la boîte du client a rejeté le mail. Appelle-le, son
+  numéro est sur la commande.
+- **Échec** : le site a renoncé. Corrige la cause, puis « Renvoyer ».
+
+Un mail déjà parti ne peut pas être renvoyé d'ici : son texte n'est pas
+conservé. Les liens de mot de passe non plus : le client en redemande un.
 
 ---
 

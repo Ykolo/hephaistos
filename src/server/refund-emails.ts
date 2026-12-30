@@ -2,7 +2,8 @@ import { formatPrice } from "@/lib/format";
 import { BANK_DELAY } from "@/lib/refund";
 import { adminRoutes, routes } from "@/lib/routes";
 import { db } from "./db";
-import { escapeHtml, sendEmail, type EmailMessage } from "./email";
+import { escapeHtml, type EmailMessage } from "./email";
+import { deliverEmail } from "./emails/deliver";
 import { readCompanySettings } from "./services/company";
 import { DISPUTE_REASON_LABEL } from "./services/disputes";
 import { absoluteUrl } from "./site-url";
@@ -53,13 +54,14 @@ export async function sendRefundEmail(refundId: string): Promise<void> {
     where: { id: refundId },
     select: {
       status: true,
+      orderId: true,
       amountCents: true,
       creditNote: { select: { number: true } },
       order: { select: { email: true, number: true, publicToken: true, status: true } },
     },
   });
   if (!refund || refund.status !== "SUCCEEDED") return;
-  await sendEmail(
+  await deliverEmail(
     refundEmail({
       email: refund.order.email,
       orderNumber: refund.order.number,
@@ -68,6 +70,7 @@ export async function sendRefundEmail(refundId: string): Promise<void> {
       fullyRefunded: refund.order.status === "REFUNDED",
       creditNoteNumber: refund.creditNote?.number ?? null,
     }),
+    { template: "remboursement", orderId: refund.orderId, dedupeKey: `remboursement:${refundId}` },
   );
 }
 
@@ -102,10 +105,13 @@ export async function sendDisputeAlertEmail(disputeId: string): Promise<void> {
   const link = dispute.order
     ? { href: absoluteUrl(adminRoutes.order(dispute.order.number)), label: "Ouvrir la fiche commande" }
     : undefined;
-  await sendEmail({
-    to,
-    subject: `Contestation de paiement${dispute.order ? ` — ${dispute.order.number}` : ""}`,
-    text: [...paragraphs, ...(link ? [link.href] : [])].join("\n\n"),
-    html: html(paragraphs, link),
-  });
+  await deliverEmail(
+    {
+      to,
+      subject: `Contestation de paiement${dispute.order ? ` — ${dispute.order.number}` : ""}`,
+      text: [...paragraphs, ...(link ? [link.href] : [])].join("\n\n"),
+      html: html(paragraphs, link),
+    },
+    { template: "alerte-contestation", dedupeKey: `alerte-contestation:${disputeId}` },
+  );
 }
