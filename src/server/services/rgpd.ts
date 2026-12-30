@@ -147,7 +147,17 @@ export async function exportSubjectData(tx: Tx, subject: DataSubject, now: Date 
         items: { select: { nameSnapshot: true, skuSnapshot: true, priceCentsSnapshot: true, qty: true } },
         shipments: { select: { carrier: true, trackingNumber: true, pickupPointData: true, shippedAt: true, deliveredAt: true } },
         invoice: { select: { number: true, issuedAt: true, totalCents: true, vatCents: true } },
-        returns: { select: { reason: true, status: true, refundCents: true, createdAt: true } },
+        returns: {
+          select: {
+            kind: true,
+            reason: true,
+            status: true,
+            decisionNote: true,
+            trackingNumber: true,
+            refundCents: true,
+            createdAt: true,
+          },
+        },
         refunds: { select: { amountCents: true, reason: true, status: true, createdAt: true, settledAt: true } },
       },
     }),
@@ -317,6 +327,11 @@ export async function eraseSubject(tx: Tx, subject: DataSubject, now: Date = new
         trackingUrl: null,
         sendcloudParcelId: null,
       },
+    });
+    // Retours : texte libre du client et de l'admin, étiquette à son nom.
+    await tx.returnRequest.updateMany({
+      where: { orderId: order.id },
+      data: { reason: "", decisionNote: null, trackingNumber: null, trackingUrl: null, sendcloudParcelId: null },
     });
     // Les preuves envoyées à Stripe reprennent nom, email et adresse.
     await tx.dispute.updateMany({ where: { orderId: order.id }, data: { evidence: Prisma.DbNull } });

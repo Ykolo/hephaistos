@@ -20,7 +20,7 @@ import { absoluteUrl } from "./site-url";
  * pour qu'il n'y en ait jamais deux.
  */
 
-const html = (paragraphs: string[], link?: { href: string; label: string }) =>
+export const html = (paragraphs: string[], link?: { href: string; label: string }) =>
   `<!doctype html><html lang="fr"><body style="font-family:Georgia,serif;color:#1a1a1a;line-height:1.6">
 ${paragraphs.map((p) => `<p>${escapeHtml(p)}</p>`).join("\n")}
 ${link ? `<p><a href="${escapeHtml(link.href)}" style="display:inline-block;padding:10px 18px;background:#1a1a1a;color:#fff;text-decoration:none">${escapeHtml(link.label)}</a></p>` : ""}

@@ -23,6 +23,7 @@ Les factures doivent être conservées **10 ans** (code de commerce, art. L123-2
   - Les traceurs sont vidés : IP hachée, navigateur, `fbp`, `fbc`, client GA.
   - La note interne est vidée.
   - Colis : étiquette, numéro de suivi et point relais sont vidés.
+  - Retours : message du client, réponse, étiquette et numéro de suivi sont vidés.
   - Contestation : les preuves envoyées à Stripe sont vidées de notre base (Stripe garde sa copie).
   - Les lignes, montants, TVA et numéros de commande et de facture restent.
 - **propagé** après la transaction :

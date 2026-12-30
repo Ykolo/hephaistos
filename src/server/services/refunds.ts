@@ -14,6 +14,7 @@ import {
   type RefundPlan,
 } from "@/lib/refund";
 import { readCompanySettings } from "./company";
+import { refreshCustomer } from "./customers";
 import { actorIdOf, transitionOrder, type OrderActor } from "./orders";
 import { taxIncludedIn } from "./pricing";
 import { expandToStockLines, incrementStock } from "./stock";
@@ -108,6 +109,11 @@ export type RefundRequest = {
   orderId: string;
   reason: string;
   actor: OrderActor;
+  /**
+   * Appelé dans la transaction de réservation, commande verrouillée : ce qu'il
+   * écrit passe ou tombe avec le remboursement (rattachement d'un retour, HEP-73).
+   */
+  onReserved?: (tx: Tx, refundId: string) => Promise<void>;
 } & (
   | { mode: "full" }
   | { mode: "lines"; lines: { orderItemId: string; qty: number }[]; includeShipping: boolean }
@@ -199,6 +205,7 @@ export async function requestRefund(
         },
       });
     }
+    await input.onReserved?.(tx, id);
 
     return {
       id,
@@ -617,6 +624,22 @@ async function markSucceeded(tx: Tx, refundId: string): Promise<RefundEffect[]> 
     await transitionOrder(tx, { orderId: order.id, to: target, actor: { kind: "stripe" }, note });
   } else {
     await journal(tx, order.id, note);
+    // Sans changement d'état, `transitionOrder` n'a pas recalculé la fiche client.
+    await refreshCustomer(tx, order.email);
+  }
+
+  // --- Retours (HEP-73) ----------------------------------------------------------
+  const refundedAt = new Date();
+  await tx.returnRequest.updateMany({
+    where: { refundId: refund.id },
+    data: { status: "REFUNDED", refundCents: refund.amountCents, refundedAt },
+  });
+  if (refundedCents >= order.totalCents) {
+    // Tout est rendu, par un autre chemin que le retour : plus rien à y traiter.
+    await tx.returnRequest.updateMany({
+      where: { orderId: order.id, status: { in: ["REQUESTED", "APPROVED", "RECEIVED"] } },
+      data: { status: "REFUNDED", refundedAt },
+    });
   }
 
   effects.push({ kind: "refund-email", refundId: refund.id });

@@ -10,6 +10,7 @@ import { PickupPointNote } from "@/components/pickup-point-note";
 import { db } from "@/server/db";
 import { findOrderByPublicToken } from "@/server/services/orders";
 import { OrderPendingRefresh } from "@/components/order-pending-refresh";
+import { ReturnLink } from "@/components/return-link";
 import { TrackOnView } from "@/components/tracking";
 import { OrderTracking } from "@/components/order-tracking";
 import { findShipmentsByPublicToken } from "@/server/services/order-tracking";
@@ -35,7 +36,7 @@ function intro(status: string): { title: string; text: string } {
     case "DELIVERED":
       return {
         title: "Votre commande est livrée.",
-        text: "Un produit abîmé, un colis incomplet ? Répondez au mail de livraison : nous nous en occupons.",
+        text: "Un produit abîmé, un colis incomplet ? Dites-le nous avec le lien de retour ci-dessous.",
       };
     case "CANCELED":
       return { title: "Votre commande est annulée.", text: "Le mail d'annulation en donne le détail." };
@@ -177,6 +178,8 @@ async function Confirmation({ searchParams }: { searchParams: SearchParams }) {
           </a>
         </p>
       )}
+
+      <ReturnLink status={order.status} token={token} className="mb-6" />
 
       <PickupPointNote point={pickupPoint} className="mb-8" />
       {address.length > 0 && (

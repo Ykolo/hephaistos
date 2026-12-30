@@ -112,6 +112,35 @@ test("connexion admin vers le back-office, étiquettes groupées et suivi (HEP-7
   ]);
   expect(shipped.map((o) => o.status)).toEqual(["SHIPPED", "SHIPPED", "SHIPPED"]);
 
+  // --- Retour, de la demande au remboursement (HEP-73) ---
+  await sql(`UPDATE "Order" SET status = 'DELIVERED', "stripePaymentIntentId" = $2 WHERE id = $1`, [first.id, `pi_e2e_${first.id}`]);
+  await page.goto(`/commande/confirmation?token=${first.token}`);
+  await page.getByRole("main").getByRole("link", { name: "Se rétracter ou retourner un produit" }).click();
+  await expect(page.getByRole("heading", { name: "Rétractation et retours" })).toBeVisible();
+  await page.getByRole("button", { name: "Continuer" }).click();
+  await page.getByRole("button", { name: "Confirmer la rétractation" }).click();
+  await expect(page.getByRole("main").getByText("Votre demande est enregistrée.")).toBeVisible();
+
+  await page.goto("/admin/retours");
+  await page.getByRole("link", { name: first.number }).click();
+  const returns = page.locator("#retours");
+  await returns.getByRole("button", { name: "Accepter le retour" }).click();
+  await returns.getByRole("button", { name: "Colis reçu : tout au rebut" }).click();
+  await expect(returns.getByText("Tout au rebut.", { exact: true })).toBeVisible();
+  // Commande entière : le port initial est compris.
+  await expect(returns.getByRole("button", { name: /^Rembourser 29,90/ })).toBeVisible();
+  const [request] = await sql<{ status: string; actorId: string }>(
+    `SELECT status, "actorId" FROM "ReturnRequest" WHERE "orderId" = $1`,
+    [first.id],
+  );
+  expect(request).toEqual({ status: "RECEIVED", actorId: "@client" });
+  expect(await sql(`SELECT 1 FROM "StockMovement" WHERE "orderId" = $1`, [first.id])).toHaveLength(0);
+  if (!process.env.CI) {
+    // Sans clé Stripe, le remboursement n'est simulé qu'en développement.
+    await returns.getByRole("button", { name: /^Rembourser 29,90/ }).click();
+    await expect(returns.getByText("Remboursé : 29,90")).toBeVisible();
+  }
+
   // --- La page du client, sans compte ; la planche, elle, lui est fermée ---
   await sql(
     `INSERT INTO "ShipmentEvent" (id, "shipmentId", message, at)

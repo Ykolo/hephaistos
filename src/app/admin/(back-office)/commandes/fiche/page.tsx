@@ -26,12 +26,16 @@ import {
   DISPUTE_STATUS_LABEL,
   disputeEvidenceDraft,
 } from "@/server/services/disputes";
+import { CreateReturnForm, OrderReturns } from "@/components/admin/order-returns";
+import { returnLines } from "@/lib/returns";
+import { returnGateway } from "@/server/sendcloud";
+import { returnOverview } from "@/server/services/returns";
 import { refundBalance, type RefundLine } from "@/lib/refund";
 import { OrderShipments } from "@/components/admin/order-shipments";
 import { canCreateShipment, estimateOrderWeight } from "@/server/services/shipments";
 import { ORDER_STATUS_LABEL, ORDER_STATUS_STYLE } from "@/lib/order-status";
 import { formatPrice } from "@/lib/format";
-import { preorderNotice } from "@/lib/dates";
+import { formatLongDate, preorderNotice } from "@/lib/dates";
 import { pickupLabel } from "@/lib/pickup-point";
 import { adminRoutes, routes } from "@/lib/routes";
 import { AddressBlock, sameAddress } from "@/components/admin/order-address";
@@ -82,7 +86,11 @@ async function OrderDetail({ searchParams }: { searchParams: SearchParams }) {
   const { numero } = await searchParams;
   const order = typeof numero === "string" ? await getAdminOrder(db, numero.trim()) : null;
   if (!order) notFound();
-  const actorNames = await loadActorNames(db, order.events.map((e) => e.actorId));
+  const returns = await returnOverview(db, order.id);
+  const actorNames = await loadActorNames(db, [
+    ...order.events.map((e) => e.actorId),
+    ...returns.returns.map((r) => r.actorId),
+  ]);
 
   const next = adminNextStatuses(order.status);
   const cancelable = ["PENDING", "PAID", "PREPARING"].includes(order.status);
@@ -341,6 +349,53 @@ async function OrderDetail({ searchParams }: { searchParams: SearchParams }) {
                 {balance.engagedCents > refundedCents &&
                   ` · en attente de Stripe : ${formatPrice(balance.engagedCents - refundedCents)}`}
               </p>
+            </section>
+          )}
+
+          {/* Retours (HEP-73). */}
+          {(returns.returnable || returns.returns.length > 0) && (
+            <section id="retours" className="scroll-mt-6">
+              <h2 className={heading}>Retours</h2>
+              {returns.returns.length === 0 && <p className="m-0 text-[13px] text-muted-ink">Aucune demande.</p>}
+              <OrderReturns
+                order={refundableOrder}
+                balance={balance}
+                labelsAvailable={returnGateway() !== null}
+                returns={returns.returns.map((r) => ({
+                  id: r.id,
+                  kind: r.kind,
+                  status: r.status,
+                  reason: r.reason,
+                  requestedAt: dateTime.format(r.createdAt),
+                  requestedBy: actorLabel(r.actorId ?? "@client", actorNames),
+                  decisionNote: r.decisionNote,
+                  parcelExpected: r.parcelExpected,
+                  receivedAt: r.receivedAt && dateTime.format(r.receivedAt),
+                  lines: returnLines(r.lines).map((l) => {
+                    const item = order.items.find((i) => i.id === l.orderItemId);
+                    return { ...l, name: item?.nameSnapshot ?? "Produit", restockable: Boolean(item?.productId) };
+                  }),
+                  restockedUnits: returnLines(r.restocked).reduce((n, l) => n + l.qty, 0),
+                  labelError: r.labelError,
+                  hasLabel: r.sendcloudParcelId !== null,
+                  trackingNumber: r.trackingNumber,
+                  refundCents: r.refundCents,
+                  refund: r.refund,
+                }))}
+              />
+              {returns.returnable && order.items.some((i) => returns.availableQty[i.id] > 0) && (
+                <CreateReturnForm
+                  orderId={order.id}
+                  items={order.items
+                    .map((i) => ({ id: i.id, name: i.nameSnapshot, available: returns.availableQty[i.id] }))
+                    .filter((i) => i.available > 0)}
+                  withdrawalNotice={
+                    returns.withdrawal
+                      ? `Rétractation possible jusqu'au ${formatLongDate(returns.withdrawal.lastDay)}. Après, c'est un geste commercial.`
+                      : "Colis pas encore reçu : le délai de 14 jours n'a pas commencé."
+                  }
+                />
+              )}
             </section>
           )}
 

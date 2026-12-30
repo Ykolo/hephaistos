@@ -37,6 +37,8 @@ export const RATE_LIMITS = {
   // quota borne surtout les essais de jetons de commande. Assez large pour
   // qu'un client évalue d'un coup les produits d'un coffret.
   review: { limit: 5, windowSeconds: 60 * 60, by: "ip" },
+  // Demande de retour (HEP-73) : chaque envoi fait partir deux mails.
+  returnRequest: { limit: 5, windowSeconds: 60 * 60, by: "ip" },
   // Connexion (HEP-62) : deux règles, toutes deux appliquées. Par IP seule,
   // une attaque répartie sur mille adresses contre un même compte passerait
   // sous le radar ; par compte seul, une IP pourrait essayer mille comptes.

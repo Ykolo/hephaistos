@@ -7,6 +7,7 @@ import {
   TEMPLATE_NAMES,
   renderEmail,
   type OrderEmailData,
+  type ReturnEmailData,
   type TemplateData,
   type TemplateName,
 } from "@/server/emails/templates";
@@ -49,6 +50,15 @@ const ORDER: OrderEmailData = {
   preorderShipsAt: null,
 };
 
+const REQUEST: ReturnEmailData = {
+  kind: "WITHDRAWAL",
+  items: [{ name: "Sérum", qty: 1 }],
+  reason: "",
+  requestedAt: new Date("2027-01-15T22:30:00Z"),
+  pageUrl: "https://hephaistosparis.com/commande/retour?token=tok",
+};
+const RETURN_ADDRESS = "Héphaïstos Paris, 1 rue de l'Atelier, 75011 Paris, France";
+
 /** Un jeu de données valide par gabarit : le test « tous les gabarits » les parcourt. */
 const SAMPLES: { [K in TemplateName]: TemplateData[K] } = {
   "commande-confirmee": { order: ORDER },
@@ -62,6 +72,10 @@ const SAMPLES: { [K in TemplateName]: TemplateData[K] } = {
   "commande-annulee": { order: ORDER, reason: "Produit en rupture chez le fournisseur.", refunded: true },
   "remboursement": { order: ORDER, amountCents: 7000 },
   "remboursement-partiel": { order: ORDER, amountCents: 1500 },
+  "retour-demande": { order: ORDER, request: REQUEST },
+  "retour-accepte": { order: ORDER, request: REQUEST, note: null, returnAddress: RETURN_ADDRESS, labelUrl: null },
+  "retour-etiquette": { order: ORDER, labelUrl: "https://hephaistosparis.com/api/retours/x?token=tok" },
+  "retour-refuse": { order: ORDER, request: REQUEST, note: "Flacon descellé." },
   "mot-de-passe-oublie": { url: "https://hephaistosparis.com/api/auth/reset-password/jeton?callbackURL=/reinitialiser" },
 };
 
@@ -72,6 +86,37 @@ function render<K extends TemplateName>(template: K, data: TemplateData[K] = SAM
   const mail = renderEmail(template, data, COMPANY);
   return { subject: plain(mail.subject), text: plain(mail.text), html: plain(mail.html) };
 }
+
+describe("retours (HEP-73)", () => {
+  it("l'accusé d'une rétractation porte son contenu, sa date et son heure de Paris", () => {
+    const { text } = render("retour-demande");
+    expect(text).toContain("déclaration de rétractation");
+    expect(text).toContain("15 janvier 2027 à 23:30");
+    expect(text).toContain("Sérum");
+  });
+
+  it("les frais de renvoi sont au client pour une rétractation, à nous pour un défaut", () => {
+    const base = SAMPLES["retour-accepte"];
+    expect(render("retour-accepte").text).toContain("Les frais de renvoi sont à votre charge.");
+    expect(render("retour-accepte").text).toContain(RETURN_ADDRESS);
+    const defect = render("retour-accepte", { ...base, request: { ...REQUEST, kind: "DEFECT" } });
+    expect(defect.text).toContain("Les frais de renvoi sont à notre charge");
+  });
+
+  it("étiquette jointe, à venir, ou rien à renvoyer", () => {
+    const base = SAMPLES["retour-accepte"];
+    const labelUrl = "https://hephaistosparis.com/api/retours/x?token=tok";
+    expect(render("retour-accepte", { ...base, labelUrl }).text).toContain(labelUrl);
+    expect(render("retour-accepte", { ...base, labelUrl: "pending" }).text).toContain("Attendez l'étiquette");
+    const nothing = render("retour-accepte", { ...base, returnAddress: null }).text;
+    expect(nothing).toContain("Vous n'avez rien à renvoyer");
+    expect(nothing).not.toContain("Glissez dans le colis");
+  });
+
+  it("un refus donne son motif", () => {
+    expect(render("retour-refuse").text).toContain("Motif : Flacon descellé.");
+  });
+});
 
 describe("gabarits", () => {
   it("un gabarit pour chaque mail que déclare la table de transitions", () => {
@@ -189,7 +234,8 @@ describe("colis livré", () => {
   it("invite à signaler un problème", () => {
     const mail = render("commande-livree");
     expect(mail.subject).toBe("Votre commande HF-2026-0042 est livrée");
-    expect(mail.text).toContain("Répondez simplement à ce message");
+    expect(mail.text).toContain("répondez simplement à ce message");
+    expect(mail.text).toContain("Faites votre demande depuis la page de votre commande");
   });
 });
 

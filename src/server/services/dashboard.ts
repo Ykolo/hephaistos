@@ -26,20 +26,16 @@ import { customerName, quickFilterWhere } from "./admin-orders";
 export const TO_SHIP_PREVIEW = 8;
 
 /**
- * Remboursements partiels conservés : aujourd'hui, le montant vit dans
- * `ReturnRequest.refundCents` (statut `REFUNDED`). Si HEP-60 range un jour
- * les remboursements ailleurs, c'est cette requête seule qu'il faut changer.
+ * Remboursements confirmés par Stripe (HEP-60) sur des commandes conservées.
+ * L'état de la commande ne compte pas : remboursée en partie **avant** la
+ * livraison, elle reste « payée » ou « expédiée ».
  */
 async function partialRefunds(db: Tx, orderWhere: Prisma.OrderWhereInput) {
-  const rows = await db.returnRequest.findMany({
-    where: {
-      status: "REFUNDED",
-      refundCents: { gt: 0 },
-      order: { ...orderWhere, status: "PARTIALLY_REFUNDED" },
-    },
-    select: { refundCents: true, order: { select: { vatRate: true } } },
+  const rows = await db.refund.findMany({
+    where: { status: "SUCCEEDED", order: orderWhere },
+    select: { amountCents: true, order: { select: { vatRate: true } } },
   });
-  return rows.map((r) => ({ cents: r.refundCents ?? 0, vatRateBp: r.order.vatRate }));
+  return rows.map((r) => ({ cents: r.amountCents, vatRateBp: r.order.vatRate }));
 }
 
 /** Ventes encaissées depuis `since` (inclus) jusqu'à `now`. */

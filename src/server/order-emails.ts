@@ -21,9 +21,22 @@ import { absoluteUrl } from "./site-url";
  * dans la table de transitions, et nulle part ailleurs.
  */
 
-type OrderTemplate = Exclude<TemplateName, "mot-de-passe-oublie">;
+/** Ceux qui ne racontent pas une transition : ils ont leur propre point d'envoi. */
+const OTHER_TEMPLATES = [
+  "mot-de-passe-oublie",
+  "retour-demande",
+  "retour-accepte",
+  "retour-etiquette",
+  "retour-refuse",
+] as const satisfies readonly TemplateName[];
 
-const ORDER_SELECT = {
+type OrderTemplate = Exclude<TemplateName, (typeof OTHER_TEMPLATES)[number]>;
+
+function isOrderTemplate(name: string): name is OrderTemplate {
+  return isTemplateName(name) && !(OTHER_TEMPLATES as readonly string[]).includes(name);
+}
+
+export const ORDER_SELECT = {
   email: true,
   number: true,
   publicToken: true,
@@ -107,7 +120,7 @@ async function dataFor(
  * qu'un mail faux.
  */
 export async function sendOrderEmail(orderId: string, template: string): Promise<SendStatus> {
-  if (!isTemplateName(template) || template === "mot-de-passe-oublie") {
+  if (!isOrderTemplate(template)) {
     console.warn(`[email] gabarit de commande inconnu : ${template}`);
     return "skipped";
   }

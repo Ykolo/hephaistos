@@ -24,6 +24,8 @@ initBotId({
     { path: "/api/checkout", method: "POST" },
     // Dépôt d'un avis (HEP-90).
     { path: "/avis/deposer", method: "POST" },
+    // Demande de retour (HEP-73).
+    { path: "/commande/retour", method: "POST" },
   ],
 });
 

@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { AccountNav, AccountShell, asideLinkCls } from "@/components/account/shell";
 import { OrderTracking } from "@/components/order-tracking";
+import { ReturnLink } from "@/components/return-link";
 import { PickupPointNote } from "@/components/pickup-point-note";
 import { formatPrice } from "@/lib/format";
 import { orderPickupPoint } from "@/lib/pickup-point";
@@ -140,6 +141,8 @@ async function OrderContent({ searchParams }: { searchParams: SearchParams }) {
           </a>
         </p>
       )}
+
+      <ReturnLink status={order.status} token={order.publicToken} className="mb-6" />
 
       <p className="m-0 text-[13px] text-muted-ink">
         Une question sur cette commande ?{" "}
