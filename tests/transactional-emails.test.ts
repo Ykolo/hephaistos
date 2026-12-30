@@ -68,7 +68,11 @@ const SAMPLES: { [K in TemplateName]: TemplateData[K] } = {
     shipment: { carrier: "colissimo", trackingNumber: "6A12345678901" },
   },
   "precommande-expediee": { order: ORDER, shipment: null },
-  "commande-livree": { order: ORDER },
+  "precommande-decalee": {
+    order: { ...ORDER, preorderShipsAt: new Date("2027-04-15T00:00:00Z") },
+    previous: new Date("2027-03-01T00:00:00Z"),
+  },
+  "commande-livree": { order: ORDER, reviewUrl: "https://hephaistosparis.com/avis/deposer?commande=jeton" },
   "commande-annulee": { order: ORDER, reason: "Produit en rupture chez le fournisseur.", refunded: true },
   "remboursement": { order: ORDER, amountCents: 7000 },
   "remboursement-partiel": { order: ORDER, amountCents: 1500 },
@@ -236,6 +240,26 @@ describe("colis livré", () => {
     expect(mail.subject).toBe("Votre commande HF-2026-0042 est livrée");
     expect(mail.text).toContain("répondez simplement à ce message");
     expect(mail.text).toContain("Faites votre demande depuis la page de votre commande");
+  });
+
+  it("invite à laisser un avis, bon ou mauvais, par le lien de la commande (HEP-90)", () => {
+    const mail = render("commande-livree");
+    expect(mail.text).toContain("Laisser un avis : https://hephaistosparis.com/avis/deposer?commande=jeton");
+    expect(mail.text).toContain("en bien ou en mal");
+  });
+});
+
+describe("précommande décalée (HEP-42)", () => {
+  it("repoussée : excuses et remboursement possible ; avancée : ni l'un ni l'autre", () => {
+    const later = render("precommande-decalee");
+    expect(later.text).toContain("est repoussée");
+    expect(later.text).toContain("rembourserons intégralement");
+    const sooner = render("precommande-decalee", {
+      order: { ...ORDER, preorderShipsAt: new Date("2027-02-01T00:00:00Z") },
+      previous: new Date("2027-03-01T00:00:00Z"),
+    });
+    expect(sooner.text).toContain("plus tôt que prévu");
+    expect(sooner.text).not.toContain("rembourserons");
   });
 });
 

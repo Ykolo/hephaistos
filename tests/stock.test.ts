@@ -3,6 +3,8 @@ import {
   adjustStock,
   decrementStock,
   incrementStock,
+  listStockMovements,
+  setLowStockAlert,
   stockFromMovements,
 } from "@/server/services/stock";
 import { ActionError } from "@/server/errors";
@@ -262,5 +264,49 @@ describe("stock — ajustement manuel", () => {
         note: "erreur",
       }),
     ).rejects.toMatchObject({ code: "VALIDATION" });
+  });
+});
+
+describe("stock — correction depuis la fiche produit (HEP-41)", () => {
+  const adjust = (productId: string, newStock: number, expectedStock?: number) =>
+    testDb.$transaction((tx) =>
+      adjustStock(tx, { productId, newStock, expectedStock, actorId: "admin-42", note: "Inventaire" }),
+    );
+
+  it("refuse d'effacer une vente survenue pendant le comptage", async () => {
+    const product = await createTestProduct({ stock: 8 });
+    await expect(adjust(product.id, 10, 10)).rejects.toMatchObject({ code: "VALIDATION" });
+    expect((await testDb.product.findUniqueOrThrow({ where: { id: product.id } })).stock).toBe(8);
+  });
+
+  it("refuse d'effacer des unités dues à des clients", async () => {
+    const product = await createTestProduct({ stock: -3 });
+    await expect(adjust(product.id, 0, -3)).rejects.toMatchObject({ code: "VALIDATION" });
+  });
+
+  it("refuse de donner un stock à un coffret", async () => {
+    const product = await createTestProduct({ stock: 0 });
+    await testDb.product.update({ where: { id: product.id }, data: { kind: "BUNDLE" } });
+    await expect(adjust(product.id, 4, 0)).rejects.toMatchObject({ code: "VALIDATION" });
+  });
+
+  it("signale le franchissement, et l'historique montre la correction sans les réservations", async () => {
+    const product = await createTestProduct({ stock: 10 });
+    await testDb.stockMovement.create({ data: { productId: product.id, delta: -1, reason: "RESERVE" } });
+    expect((await adjust(product.id, 4, 10)).crossedLowStockThreshold).toBe(true);
+
+    const history = await listStockMovements(testDb, product.id);
+    expect(history).toHaveLength(1);
+    expect(history[0]).toMatchObject({ delta: -6, reason: "MANUAL", note: "Inventaire", orderNumber: null });
+    expect(history[0].actor).toContain("Compte supprimé");
+  });
+
+  it("change le seuil une seule fois au journal", async () => {
+    const product = await createTestProduct({ stock: 10 });
+    for (let i = 0; i < 2; i++) {
+      await setLowStockAlert(testDb, { productId: product.id, threshold: 12, actorId: "admin-42" });
+    }
+    expect((await testDb.product.findUniqueOrThrow({ where: { id: product.id } })).lowStockAlert).toBe(12);
+    expect(await testDb.auditLog.count({ where: { entityId: product.id, action: "stock.threshold" } })).toBe(1);
   });
 });

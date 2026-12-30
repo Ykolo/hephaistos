@@ -1,4 +1,5 @@
 import { ActionError } from "../errors";
+import { shiftWaitingOrders, type PreorderShift } from "./preorders";
 import type { Tx } from "../db";
 import type { ProductCategory, ProductView } from "@/lib/products";
 import { LEGAL_PAGES, legalPageDates } from "@/lib/content-blocks";
@@ -259,7 +260,7 @@ export async function upsertProduct(
   actorId: string,
   /** Fiche modifiée. Absent à la création — ou pour retrouver la fiche par son slug. */
   id?: string,
-): Promise<{ id: string; created: boolean; previousSlug: string | null }> {
+): Promise<{ id: string; created: boolean; previousSlug: string | null; preorderShifts: PreorderShift[] }> {
   const existing = id
     ? await db.product.findUnique({ where: { id }, select: { id: true, slug: true } })
     : await db.product.findUnique({ where: { slug: data.slug }, select: { id: true, slug: true } });
@@ -289,7 +290,7 @@ export async function upsertProduct(
     // Premier prix pratiqué : la base du calcul des prix barrés (HEP-76).
     await recordPriceChange(db, { productId: product.id, priceCents: data.priceCents, actorId });
 
-    return { id: product.id, created: true, previousSlug: null };
+    return { id: product.id, created: true, previousSlug: null, preorderShifts: [] };
   }
 
   const before = await db.product.findUniqueOrThrow({
@@ -304,6 +305,17 @@ export async function upsertProduct(
     await db.productSlugHistory.create({ data: { slug: before.slug, productId: existing.id } });
   }
 
+  // Clients déjà débités : ils apprennent la nouvelle date (HEP-42).
+  const preorderShifts =
+    before.availability === "PREORDER" && data.availability === "PREORDER" && before.preorderShipsAt && data.preorderShipsAt
+      ? await shiftWaitingOrders(db, {
+          productId: existing.id,
+          previous: before.preorderShipsAt,
+          next: data.preorderShipsAt,
+          actorId,
+        })
+      : [];
+
   await db.product.update({ where: { id: existing.id }, data });
   if (before.priceCents !== data.priceCents) {
     // Historique du prix de base (HEP-76) : sans lui, le prix barré d'une
@@ -314,7 +326,9 @@ export async function upsertProduct(
   const changes: Record<string, Prisma.InputJsonValue> = {};
   for (const [key, value] of Object.entries(data)) {
     const previous = (before as Record<string, unknown>)[key];
-    if (previous !== value) {
+    // Deux dates égales sont deux objets différents.
+    const same = previous instanceof Date && value instanceof Date ? previous.getTime() === value.getTime() : previous === value;
+    if (!same) {
       changes[key] = {
         avant: previous as Prisma.InputJsonValue,
         apres: value as Prisma.InputJsonValue,
@@ -336,7 +350,7 @@ export async function upsertProduct(
     });
   }
 
-  return { id: existing.id, created: false, previousSlug: renamed ? before.slug : null };
+  return { id: existing.id, created: false, previousSlug: renamed ? before.slug : null, preorderShifts };
 }
 
 /**
@@ -478,97 +492,6 @@ export async function setBundleComposition(
       diff: { composition: components } as unknown as Prisma.InputJsonObject,
     },
   });
-}
-
-// --- Précommandes (HEP-42) -------------------------------------------------
-
-/**
- * Clients à prévenir d'un décalage de date de précommande.
- *
- * Ce n'est pas du confort : l'encaissement étant immédiat, la date annoncée
- * engage la marque. Au-delà de 30 jours de retard sans nouvelle date acceptée,
- * le client peut exiger le remboursement (code de la consommation). Ne pas
- * prévenir, c'est laisser courir ce délai à son insu.
- *
- * Renvoie une adresse par commande en attente, dédoublonnée.
- */
-export async function listPreorderCustomers(
-  db: Tx,
-  productId: string,
-): Promise<{ email: string; orderNumber: string; orderId: string }[]> {
-  const orders = await db.order.findMany({
-    where: {
-      isPreorder: true,
-      // Une commande déjà expédiée, livrée ou annulée n'attend plus rien.
-      status: { in: ["PAID", "PREPARING"] },
-      items: { some: { productId } },
-    },
-    select: { id: true, email: true, number: true },
-    orderBy: { createdAt: "asc" },
-  });
-
-  const seen = new Set<string>();
-  return orders
-    .filter((o) => {
-      const key = o.email.toLowerCase();
-      if (seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    })
-    .map((o) => ({ email: o.email, orderNumber: o.number, orderId: o.id }));
-}
-
-/**
- * Change la date d'expédition annoncée et renvoie qui doit être prévenu.
- *
- * Le décalage est journalisé même si personne n'attend encore : c'est la
- * trace qui permettra plus tard de prouver quand la promesse a changé.
- */
-export async function shiftPreorderDate(
-  db: Tx,
-  slug: string,
-  newDate: Date,
-  actorId: string,
-): Promise<{
-  previous: Date | null;
-  next: Date;
-  toNotify: { email: string; orderNumber: string; orderId: string }[];
-}> {
-  const product = await db.product.findUnique({
-    where: { slug },
-    select: { id: true, preorderShipsAt: true, availability: true },
-  });
-  if (!product) throw new ActionError("NOT_FOUND", "Ce produit est introuvable.");
-  if (product.availability !== "PREORDER") {
-    throw new ActionError(
-      "VALIDATION",
-      "Ce produit n'est pas en précommande.",
-    );
-  }
-
-  const previous = product.preorderShipsAt;
-  await db.product.update({
-    where: { id: product.id },
-    data: { preorderShipsAt: newDate },
-  });
-
-  const toNotify = await listPreorderCustomers(db, product.id);
-
-  await db.auditLog.create({
-    data: {
-      actorId,
-      entity: "Product",
-      entityId: product.id,
-      action: "preorder.shift",
-      diff: {
-        avant: previous?.toISOString() ?? null,
-        apres: newDate.toISOString(),
-        clientsAPrevenir: toNotify.length,
-      } as unknown as Prisma.InputJsonObject,
-    },
-  });
-
-  return { previous, next: newDate, toNotify };
 }
 
 /** Composition actuelle d'un coffret, pour l'écran d'administration. */

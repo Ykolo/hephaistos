@@ -6,6 +6,7 @@ import { sendDisputeAlertEmail, sendRefundEmail } from "./refund-emails";
 import type { WebhookEffect } from "./services/payment-webhook";
 import { sendPurchaseTracking, serverTrackingConfig } from "./services/tracking";
 import { siteOrigin } from "./site-url";
+import { sendLowStockAlert } from "./stock-emails";
 
 /**
  * Effets d'un événement Stripe, lancés **après** la réponse (HEP-59) : mails
@@ -32,6 +33,9 @@ export async function runWebhookEffects(effects: WebhookEffect[], eventId: strin
         break;
       case "dispute-email":
         await sendDisputeAlertEmail(effect.disputeId).catch(() => undefined);
+        break;
+      case "low-stock-email":
+        await sendLowStockAlert(effect.productIds).catch(() => undefined);
         break;
       case "marketing":
         // Brevo (HEP-77) : ne lève jamais, une panne est rattrapée par le cron.

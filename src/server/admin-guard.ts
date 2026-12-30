@@ -198,9 +198,3 @@ export async function requireAdminAction(): Promise<{ actorId: string; session: 
       );
   }
 }
-
-/**
- * Auteur des écritures faites avant HEP-62, quand l'admin n'avait pas de
- * compte. Conservé pour afficher correctement l'historique existant.
- */
-export const LEGACY_LOCAL_ACTOR_ID = "local-admin-avant-HEP-62";

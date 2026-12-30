@@ -4,11 +4,16 @@ import {
   bundleCompositionSchema,
   productFormSchema,
   reorderSchema,
+  stockAdjustSchema,
+  stockThresholdSchema,
 } from "@/lib/validation/product";
 import { formAction, action } from "../action";
 import { db } from "../db";
 import { invalidateCatalog } from "../catalog";
 import { requireAdminAction } from "../admin-guard";
+import { queuePreorderShiftEmails } from "../order-emails";
+import { adjustStock, setLowStockAlert } from "../services/stock";
+import { queueLowStockAlert } from "../stock-emails";
 import {
   reorderProducts,
   setBundleComposition,
@@ -54,14 +59,41 @@ export const saveProduct = formAction(
     invalidateCatalog(input.slug);
     if (result.previousSlug) invalidateCatalog(result.previousSlug);
 
+    queuePreorderShiftEmails(result.preorderShifts);
+
     return {
       id: result.id,
       slug: input.slug,
       created: result.created,
       previousSlug: result.previousSlug,
+      notifiedOrders: result.preorderShifts.length,
     };
   },
   { name: "admin.product.save" },
+);
+
+/** Correction manuelle du stock (HEP-41) : inventaire, casse, erreur de saisie. */
+export const correctStock = formAction(
+  stockAdjustSchema,
+  async (input) => {
+    const { actorId } = await requireAdminAction();
+    const result = await db.$transaction((tx) => adjustStock(tx, { ...input, actorId }));
+    if (result.crossedLowStockThreshold) queueLowStockAlert([input.productId]);
+    // La disponibilité affichée en dépend, y compris celle des coffrets.
+    invalidateCatalog();
+    return { stock: result.remaining };
+  },
+  { name: "admin.stock.adjust" },
+);
+
+export const saveStockThreshold = formAction(
+  stockThresholdSchema,
+  async (input) => {
+    const { actorId } = await requireAdminAction();
+    await db.$transaction((tx) => setLowStockAlert(tx, { ...input, actorId }));
+    return { threshold: input.threshold };
+  },
+  { name: "admin.stock.threshold" },
 );
 
 /**

@@ -1,5 +1,6 @@
 import type { Tx } from "../db";
 import { ActionError } from "../errors";
+import { actorLabel, loadActorNames } from "./actors";
 import type { StockReason } from "@/generated/prisma/client";
 
 /**
@@ -190,10 +191,13 @@ export async function oversellStock(tx: Tx, change: StockChange): Promise<StockR
   const updated = await tx.product.update({
     where: { id: change.productId },
     data: { stock: { decrement: change.qty } },
-    select: { stock: true },
+    select: { stock: true, lowStockAlert: true },
   });
   await recordMovement(tx, change, -change.qty);
-  return { remaining: updated.stock, crossedLowStockThreshold: false };
+  return {
+    remaining: updated.stock,
+    crossedLowStockThreshold: crossedThreshold(updated.stock + change.qty, updated.stock, updated.lowStockAlert),
+  };
 }
 
 /**
@@ -234,6 +238,11 @@ export async function adjustStock(
     productId: string;
     /** Stock cible, pas un delta : c'est ce que compte l'humain. */
     newStock: number;
+    /**
+     * Stock affiché pendant le comptage. S'il a bougé depuis (une vente), la
+     * correction est refusée : elle effacerait cette vente.
+     */
+    expectedStock?: number;
     actorId: string;
     note: string;
   },
@@ -248,12 +257,32 @@ export async function adjustStock(
     );
   }
 
+  // Verrou : sans lui, une vente entre la lecture et l'écriture serait perdue.
+  await tx.$queryRaw`SELECT id FROM "Product" WHERE id = ${params.productId} FOR UPDATE`;
   const product = await tx.product.findUnique({
     where: { id: params.productId },
-    select: { stock: true, lowStockAlert: true },
+    select: { kind: true, stock: true, lowStockAlert: true },
   });
   if (!product) {
     throw new ActionError("NOT_FOUND", "Ce produit est introuvable.");
+  }
+  if (product.kind === "BUNDLE") {
+    throw new ActionError("VALIDATION", "Un coffret n'a pas de stock à lui : corrigez celui de ses produits.");
+  }
+  if (params.expectedStock !== undefined && params.expectedStock !== product.stock) {
+    throw new ActionError(
+      "VALIDATION",
+      `Le stock a changé pendant votre saisie : il est maintenant de ${product.stock}. Vérifiez votre comptage.`,
+    );
+  }
+
+  // Négatif : des unités déjà vendues restent dues. Écrire le compte par-dessus
+  // effacerait cette dette, et le prochain arrivage serait vendu deux fois.
+  if (product.stock < 0) {
+    throw new ActionError(
+      "VALIDATION",
+      `${-product.stock} unité(s) sont dues à des clients : enregistrez la marchandise reçue dans Lots.`,
+    );
   }
 
   const delta = params.newStock - product.stock;
@@ -520,6 +549,52 @@ export async function availableUnits(
   );
 
   return Math.min(...perComponent);
+}
+
+/** Change le seuil d'alerte. N'envoie rien : aucun flacon n'a bougé. */
+export async function setLowStockAlert(
+  tx: Tx,
+  params: { productId: string; threshold: number; actorId: string },
+): Promise<void> {
+  const before = await tx.product.findUnique({ where: { id: params.productId }, select: { lowStockAlert: true } });
+  if (!before) throw new ActionError("NOT_FOUND", "Ce produit est introuvable.");
+  if (before.lowStockAlert === params.threshold) return;
+  await tx.product.update({ where: { id: params.productId }, data: { lowStockAlert: params.threshold } });
+  await tx.auditLog.create({
+    data: {
+      actorId: params.actorId,
+      entity: "Product",
+      entityId: params.productId,
+      action: "stock.threshold",
+      diff: { lowStockAlert: { avant: before.lowStockAlert, apres: params.threshold } },
+    },
+  });
+}
+
+export const STOCK_HISTORY_SIZE = 50;
+
+/**
+ * Derniers mouvements d'un produit, du plus récent au plus ancien. Sans les
+ * réservations de panier : elles ne déplacent aucun flacon.
+ */
+export async function listStockMovements(tx: Tx, productId: string) {
+  const movements = await tx.stockMovement.findMany({
+    where: { productId, reason: { notIn: ["RESERVE", "RELEASE"] } },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    take: STOCK_HISTORY_SIZE,
+    select: { id: true, delta: true, reason: true, orderId: true, actorId: true, note: true, createdAt: true },
+  });
+  const orderIds = [...new Set(movements.flatMap((m) => (m.orderId ? [m.orderId] : [])))];
+  const [orders, names] = await Promise.all([
+    tx.order.findMany({ where: { id: { in: orderIds } }, select: { id: true, number: true } }),
+    loadActorNames(tx, movements.map((m) => m.actorId)),
+  ]);
+  const numbers = new Map(orders.map((o) => [o.id, o.number]));
+  return movements.map(({ orderId, actorId, ...m }) => ({
+    ...m,
+    orderNumber: orderId ? (numbers.get(orderId) ?? null) : null,
+    actor: actorLabel(actorId, names),
+  }));
 }
 
 /** Produits dont le stock est retombé au niveau d'alerte (tableau de bord, HEP-79). */

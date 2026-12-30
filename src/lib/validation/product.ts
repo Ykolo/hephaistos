@@ -282,6 +282,30 @@ export const batchSchema = z.object({
 
 export type BatchInput = z.infer<typeof batchSchema>;
 
+const stockCount = (label: string) =>
+  z
+    .string({ error: `${label} est requis.` })
+    .trim()
+    .regex(/^\d{1,6}$/, { error: `${label} doit être un nombre entier, zéro ou plus.` })
+    .transform(Number);
+
+/** Correction manuelle du stock (HEP-41). `expectedStock` : le chiffre affiché pendant le comptage. */
+export const stockAdjustSchema = z.object({
+  productId: z.string().min(1),
+  newStock: stockCount("Le stock compté"),
+  expectedStock: z.coerce.number().int(),
+  note: z
+    .string({ error: "La raison est requise." })
+    .trim()
+    .min(3, { error: "Indiquez la raison : inventaire, casse, erreur de saisie…" })
+    .max(300, { error: "La raison ne peut pas dépasser 300 caractères." }),
+});
+
+export const stockThresholdSchema = z.object({
+  productId: z.string().min(1),
+  threshold: stockCount("Le seuil"),
+});
+
 /** Recherche de rappel produit. */
 export const recallSchema = z.object({
   code: z

@@ -11,7 +11,7 @@ import {
 } from "@/lib/dashboard";
 import { formatPrice } from "@/lib/format";
 import { ORDER_STATUS_LABEL, ORDER_STATUS_STYLE } from "@/lib/order-status";
-import { adminRoutes } from "@/lib/routes";
+import { adminRoutes, reviewRoutes } from "@/lib/routes";
 
 const dateTime = new Intl.DateTimeFormat("fr-FR", {
   timeZone: "Europe/Paris",
@@ -141,10 +141,10 @@ function Attention({ dashboard }: { dashboard: Dashboard }) {
       href: adminRoutes.messages,
       alert: dashboard.newMessages > 0,
     },
-    // Pas encore d'écran de modération : le compteur seul, sans lien.
     {
       label: "Avis à modérer",
       value: dashboard.pendingReviews,
+      href: reviewRoutes.admin,
       alert: dashboard.pendingReviews > 0,
     },
   ];

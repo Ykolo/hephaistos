@@ -19,6 +19,12 @@ on:
       - "src/server/stripe-fake.ts"
       - ".github/workflows/e2e.yml"
   workflow_dispatch:
+    inputs:
+      navigateurs:
+        description: "Navigateurs (tous : Chrome, Firefox, Safari, iPhone, Android)"
+        type: choice
+        options: [chromium, tous]
+        default: chromium
 
 concurrency:
   group: e2e-${{ github.ref }}
@@ -26,9 +32,9 @@ concurrency:
 
 jobs:
   e2e:
-    name: Parcours Playwright (Chromium)
+    name: Parcours Playwright
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: ${{ inputs.navigateurs == 'tous' && 60 || 30 }}
 
     services:
       postgres:
@@ -52,6 +58,8 @@ jobs:
       NEXT_PUBLIC_SITE_URL: http://localhost:3105
       BETTER_AUTH_URL: http://localhost:3105
       E2E_FAKE_STRIPE: "1"
+      # « tous » avant une mise en ligne (HEP-87) ; Chromium seul sinon.
+      E2E_BROWSERS: ${{ inputs.navigateurs == 'tous' && 'all' || '' }}
       TEST_CUSTOMER_EMAIL: client@hephaistos.test
       TEST_ADMIN_EMAIL: admin@hephaistos.test
       ADMIN_2FA_EXEMPT_EMAILS: admin@hephaistos.test
@@ -88,7 +96,7 @@ jobs:
         run: bun run build
 
       - name: Navigateur
-        run: bunx playwright install --with-deps chromium
+        run: bunx playwright install --with-deps ${{ inputs.navigateurs == 'tous' && 'chromium firefox webkit' || 'chromium' }}
 
       - name: Parcours
         run: bunx playwright test

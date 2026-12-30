@@ -64,7 +64,10 @@ export type TemplateData = {
   "precommande-enregistree": { order: OrderEmailData };
   "commande-expediee": { order: OrderEmailData; shipment: ShipmentEmailData | null };
   "precommande-expediee": { order: OrderEmailData; shipment: ShipmentEmailData | null };
-  "commande-livree": { order: OrderEmailData };
+  /** Date d'expédition changée après l'achat (HEP-42). `order.preorderShipsAt` : la nouvelle. */
+  "precommande-decalee": { order: OrderEmailData; previous: Date | null };
+  /** `reviewUrl` : dépôt d'avis par le jeton de la commande (HEP-90). */
+  "commande-livree": { order: OrderEmailData; reviewUrl: string };
   "commande-annulee": { order: OrderEmailData; reason: string | null; refunded: boolean };
   "remboursement": { order: OrderEmailData; amountCents: number };
   "remboursement-partiel": { order: OrderEmailData; amountCents: number | null };
@@ -196,7 +199,40 @@ const CONTENT: { [K in TemplateName]: (data: TemplateData[K]) => Content } = {
     ],
   }),
 
-  "commande-livree": ({ order }) => ({
+  "precommande-decalee": ({ order, previous }) => {
+    const next = order.preorderShipsAt;
+    const later = !previous || !next || next > previous;
+    return {
+      subject: `Votre précommande ${order.number} change de date`,
+      preheader: next ? `Expédition prévue à partir du ${formatLongDate(next)}.` : "La date d'expédition a changé.",
+      reason: ORDER_REASON,
+      blocks: [
+        {
+          kind: "paragraph",
+          text: later
+            ? "L'expédition de votre précommande est repoussée. Nous vous prions de nous en excuser."
+            : "Bonne nouvelle : votre précommande partira plus tôt que prévu.",
+        },
+        {
+          kind: "lines",
+          rows: [
+            ...(previous ? [{ label: "Date annoncée", value: formatLongDate(previous) }] : []),
+            { label: "Nouvelle date", value: next ? formatLongDate(next) : "À confirmer", strong: true },
+          ],
+        },
+        {
+          kind: "paragraph",
+          text: later
+            ? "Vous n'avez rien à faire si cette date vous convient. Sinon, répondez à ce message : nous annulerons votre commande et vous rembourserons intégralement."
+            : "Vous n'avez rien à faire : nous vous écrirons dès le départ du colis.",
+        },
+        ...summary(order),
+        followButton(order),
+      ],
+    };
+  },
+
+  "commande-livree": ({ order, reviewUrl }) => ({
     subject: `Votre commande ${order.number} est livrée`,
     preheader: "Votre colis est arrivé.",
     reason: ORDER_REASON,
@@ -207,6 +243,11 @@ const CONTENT: { [K in TemplateName]: (data: TemplateData[K]) => Content } = {
         text: "Un produit abîmé, un colis incomplet, un retour ? Faites votre demande depuis la page de votre commande, ou répondez simplement à ce message.",
       },
       followButton(order),
+      {
+        kind: "paragraph",
+        text: "Une fois vos soins essayés, dites-nous ce que vous en pensez, en bien ou en mal : votre avis aide les autres clients à choisir.",
+      },
+      { kind: "button", label: "Laisser un avis", url: reviewUrl },
     ],
   }),
 

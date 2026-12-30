@@ -41,11 +41,19 @@ function Err({ id, message }: { id: string; message?: string }) {
   );
 }
 
-export function ProductForm({ initial }: { initial: Values }) {
+export function ProductForm({
+  initial,
+  waitingPreorders = 0,
+}: {
+  initial: Values;
+  /** Précommandes payées et pas encore expédiées : à prévenir si la date change. */
+  waitingPreorders?: number;
+}) {
   const [values, setValues] = useState(initial);
   const [fields, setFields] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
+  const [notified, setNotified] = useState(0);
   const [pending, startTransition] = useTransition();
   const router = useRouter();
 
@@ -75,6 +83,7 @@ export function ProductForm({ initial }: { initial: Values }) {
         setFields({});
         setFormError(null);
         setSaved(true);
+        setNotified(result.data.notifiedOrders);
         // L'écran d'édition est adressé par le slug : après un renommage,
         // l'ancienne adresse ne désigne plus la fiche.
         if (result.data.previousSlug) {
@@ -100,6 +109,7 @@ export function ProductForm({ initial }: { initial: Values }) {
       {saved && (
         <p role="status" className="m-0 text-[13px] text-green-700">
           Enregistré. Le site public reflète le changement immédiatement.
+          {notified > 0 && ` Nouvelle date envoyée par mail pour ${notified} commande(s).`}
         </p>
       )}
 
@@ -339,9 +349,14 @@ export function ProductForm({ initial }: { initial: Values }) {
           <span className="mt-1 block max-w-[60ch] text-[11.5px] leading-[1.6] text-muted-ink">
             Obligatoire. L&apos;encaissement est immédiat : cette date engage la
             marque. Au-delà de 30 jours de retard sans nouvelle date acceptée,
-            le client peut exiger le remboursement. Tout décalage doit être
-            annoncé aux clients concernés.
+            le client peut exiger le remboursement.
           </span>
+          {waitingPreorders > 0 && (
+            <span className="mt-1 block max-w-[60ch] text-[11.5px] leading-[1.6] text-ink">
+              {waitingPreorders} commande(s) payée(s) attendent ce produit. Si vous changez cette date, chaque
+              client concerné reçoit aussitôt un mail avec la nouvelle.
+            </span>
+          )}
           <Err id="preorder-error" message={fields.preorderShipsAt} />
         </div>
       )}
