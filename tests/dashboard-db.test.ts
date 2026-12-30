@@ -44,12 +44,14 @@ async function order(opts: {
     },
   });
   if (opts.refundCents) {
-    await testDb.returnRequest.create({
+    await testDb.refund.create({
       data: {
         orderId: created.id,
         reason: "test",
-        status: "REFUNDED",
-        refundCents: opts.refundCents,
+        mode: "amount",
+        status: "SUCCEEDED",
+        amountCents: opts.refundCents,
+        idempotencyKey: `hep79-${TAG}-${seq}`,
       },
     });
   }
@@ -75,6 +77,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  await testDb.refund.deleteMany({ where: { order: { email: { endsWith: `@${DOMAIN}` } } } });
   await testDb.order.deleteMany({ where: { email: { endsWith: `@${DOMAIN}` } } });
 });
 

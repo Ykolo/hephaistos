@@ -162,7 +162,7 @@ Pour des raisons d'hygiène et de protection de la santé, un cosmétique **desc
 
 # Comment faire
 
-1. Prévenez-nous avant la fin du délai, à {{societe.email}}, par une déclaration claire — ou en nous envoyant le formulaire ci-dessous.
+1. Prévenez-nous avant la fin du délai : en ligne, avec le lien « Se rétracter ou retourner un produit » de la page de votre commande (son adresse figure dans le mail de confirmation), ou à {{societe.email}}, par une déclaration claire ou avec le formulaire ci-dessous.
 2. Renvoyez les produits dans les 14 jours qui suivent, dans leur emballage d'origine. Les frais de retour sont à votre charge.
 
 # Remboursement

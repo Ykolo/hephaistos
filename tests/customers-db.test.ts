@@ -112,6 +112,7 @@ afterAll(async () => {
     await testDb.customer.findMany({ where: { email: { endsWith: `@${DOMAIN}` } }, select: { id: true } })
   ).map((c) => c.id);
   await testDb.auditLog.deleteMany({ where: { entity: "Customer", entityId: { in: ids } } });
+  await testDb.refund.deleteMany({ where: { order: { email: { endsWith: `@${DOMAIN}` } } } });
   await testDb.order.deleteMany({ where: { email: { endsWith: `@${DOMAIN}`, mode: "insensitive" } } });
   await testDb.customer.deleteMany({ where: { id: { in: ids } } });
   await testDb.user.deleteMany({ where: { email: { endsWith: `@${DOMAIN}` } } });
@@ -146,8 +147,15 @@ describe("compteurs", () => {
     });
 
     // Remboursement partiel de la première : la commande compte, moins 5 €.
-    await testDb.returnRequest.create({
-      data: { orderId: first.id, reason: "flacon abîmé", status: "REFUNDED", refundCents: 500 },
+    await testDb.refund.create({
+      data: {
+        orderId: first.id,
+        reason: "flacon abîmé",
+        mode: "amount",
+        status: "SUCCEEDED",
+        amountCents: 500,
+        idempotencyKey: `refund-${first.id}`,
+      },
     });
     await testDb.$transaction((tx) =>
       transitionOrder(tx, { orderId: first.id, to: "PARTIALLY_REFUNDED", actor: ADMIN }),

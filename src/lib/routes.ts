@@ -17,6 +17,13 @@ export const routes = {
   /** PDF d'un avoir (HEP-60), mêmes règles d'accès que la facture. */
   creditNote: (number: string, token?: string) =>
     `/api/avoirs/${encodeURIComponent(number)}${token ? `?token=${encodeURIComponent(token)}` : ""}`,
+  /** Suivi de commande sans compte (HEP-64). */
+  order: (token: string) => `/commande/confirmation?token=${encodeURIComponent(token)}`,
+  /** Demande de retour (HEP-73). `token` : jeton public de la commande. */
+  returnRequest: (token: string) => `/commande/retour?token=${encodeURIComponent(token)}`,
+  /** Étiquette de retour en PDF. Sans jeton : accès admin. */
+  returnLabel: (returnId: string, token?: string) =>
+    `/api/retours/${encodeURIComponent(returnId)}${token ? `?token=${encodeURIComponent(token)}` : ""}`,
 } as const;
 
 /**
@@ -76,6 +83,9 @@ export const adminRoutes = {
     `/api/etiquettes?colis=${shipmentIds.join(",")}&format=${format}`,
   packingSlip: (number: string) =>
     `/admin/commandes/preparation?numero=${encodeURIComponent(number)}`,
+  /** Retours (HEP-73) : la liste ; ils se traitent sur la fiche commande. */
+  returns: "/admin/retours",
+  orderReturns: (number: string) => `/admin/commandes/fiche?numero=${encodeURIComponent(number)}#retours`,
   /** Textes éditables (HEP-81) : la liste, l'éditeur d'un texte, une version archivée. */
   content: "/admin/contenus",
   contentEdit: (key: string) => `/admin/contenus?cle=${encodeURIComponent(key)}`,

@@ -466,6 +466,31 @@ après une étiquette annulée, la suivante garde le même relais.
   navigateur du client, sans script ni clé. Son adresse IP est donc transmise à
   l'IGN, ce que dit le texte initial de la politique de confidentialité.
 
+### Les retours (HEP-73)
+
+`services/returns.ts` décide, `src/lib/returns.ts` calcule (délai, quantités,
+montant). Une demande vient de `/commande/retour?token=…` ou de la fiche admin.
+
+```
+REQUESTED → APPROVED → RECEIVED → REFUNDED
+     └──────────┴──────────┴────→ REJECTED (toujours motivé)
+```
+
+- **Remboursement** : toujours `requestRefund` (HEP-60). Le retour est rattaché
+  au `Refund` dans la transaction qui réserve le montant, et ne passe
+  `REFUNDED` qu'à la confirmation de Stripe. Refusé par Stripe, il se relance.
+  Permis dès `APPROVED` : la réception peut donc suivre le remboursement.
+- **Stock** : rien ne bouge sauf les quantités remises en vente à la réception,
+  après confirmation du scellé. Le reste est au rebut, sans mouvement.
+- **Délai** : 14 jours après la réception du dernier colis, repoussés au jour
+  ouvrable suivant. Sans date de réception, il n'a pas commencé. Passé le délai,
+  le client ne peut plus se rétracter mais peut signaler un défaut.
+- **Avant l'expédition**, pas de retour : la page invite à écrire pour annuler.
+- **Étiquette** : facultative, demandée par l'admin, à nos frais. La référence
+  est enregistrée avant l'appel et ne change jamais. Après une réponse perdue,
+  vérifier dans Sendcloud avant de relancer : sa documentation ne dit pas ce que
+  devient une référence rejouée. Simulée hors production.
+
 ### Brancher le compte Sendcloud
 
 1. Créer une intégration « Sendcloud API » : clés dans `SENDCLOUD_PUBLIC_KEY`
@@ -474,8 +499,10 @@ après une étiquette annulée, la suivante garde le même relais.
    de signature, à recopier dans `SENDCLOUD_WEBHOOK_KEY`.
 3. Relever les codes d'option du contrat (`SENDCLOUD_OPTION_COLISSIMO`,
    `SENDCLOUD_OPTION_MONDIAL_RELAY`). Sans eux, la production refuse.
-4. Remplacer le carton provisoire (`PARCEL_SIZE_CM`, `src/lib/shipping.ts`).
-5. Passer un vrai colis de bout en bout, et vérifier au passage l'identifiant
+4. Pour les étiquettes de retour, relever l'option correspondante
+   (`SENDCLOUD_OPTION_RETOUR`). Sans elle, le bouton n'apparaît pas.
+5. Remplacer le carton provisoire (`PARCEL_SIZE_CM`, `src/lib/shipping.ts`).
+6. Passer un vrai colis et un vrai retour de bout en bout, et vérifier au passage l'identifiant
    de statut 93 (« retiré par le client »), non confirmé par la documentation.
 
 ---
@@ -505,6 +532,6 @@ d'idempotence. Mails et alertes partent **après** la réponse à Stripe.
 
 Restent le compte Stripe (HEP-57), le domaine d'envoi des mails (HEP-65 : sans
 `RESEND_API_KEY`, ils sont sautés et journalisés), le
-compte Sendcloud et les retours (HEP-73). Le moteur de codes promo est HEP-75 : `computeTotals`
+compte Sendcloud. Le moteur de codes promo est HEP-75 : `computeTotals`
 et `createOrder` reçoivent une remise **déjà validée**, ils ne vérifient ni les
 dates ni les quotas.

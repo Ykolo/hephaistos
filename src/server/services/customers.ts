@@ -33,19 +33,15 @@ export const CUSTOMER_PAGE_SIZE = 25;
 export const CUSTOMER_AUDIT_ENTITY = "Customer";
 
 /**
- * Remboursé sur une commande.
- *
- * Aujourd'hui, la seule trace d'un remboursement partiel est la demande de
- * retour remboursée (`ReturnRequest.refundCents`) — même source que le
- * tableau de bord. Quand les remboursements auront leur table (HEP-60), c'est
- * cette sélection, et elle seule, qui changera.
+ * Remboursé sur une commande : les remboursements confirmés par Stripe
+ * (HEP-60), même source que le tableau de bord.
  */
 const REFUNDED_SELECT = {
-  returns: { where: { status: "REFUNDED" }, select: { refundCents: true } },
+  refunds: { where: { status: "SUCCEEDED" }, select: { amountCents: true } },
 } satisfies Prisma.OrderSelect;
 
-function refundedCentsOf(order: { returns: { refundCents: number | null }[] }): number {
-  return order.returns.reduce((sum, r) => sum + (r.refundCents ?? 0), 0);
+function refundedCentsOf(order: { refunds: { amountCents: number }[] }): number {
+  return order.refunds.reduce((sum, r) => sum + r.amountCents, 0);
 }
 
 /** Commandes passées avec cette adresse, quelle que soit la casse saisie. */
@@ -517,7 +513,7 @@ export async function exportCustomerData(tx: Tx, customerId: string, actorId: st
           })),
         }
       : null,
-    orders: orders.map(({ returns, ...o }) => ({ ...o, refundedCents: refundedCentsOf({ returns }) })),
+    orders: orders.map(({ refunds, ...o }) => ({ ...o, refundedCents: refundedCentsOf({ refunds }) })),
     newsletter: subscriber,
     messages,
     reviews,

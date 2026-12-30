@@ -27,7 +27,7 @@ const MODES: { value: Mode; label: string }[] = [
 ];
 
 /** « 12,50 » ou « 12.5 » → 1250. `null` si illisible. */
-function parseEuros(raw: string): number | null {
+export function parseEuros(raw: string): number | null {
   const normalized = raw.replace(/\s|€/g, "").replace(",", ".");
   if (!/^\d+(\.\d{0,2})?$/.test(normalized)) return null;
   return Math.round(Number(normalized) * 100);

@@ -221,6 +221,65 @@ const sendcloudGateway: ShippingGateway = {
   },
 };
 
+// --- Étiquettes de retour (HEP-73) --------------------------------------------
+
+export type ReturnLabelRequest = {
+  /** Unique par retour. Sendcloud refuse une référence déjà vue : jamais deux étiquettes. */
+  external_reference: string;
+  order_number: string;
+  from_address: SendcloudAddress;
+  to_address: SendcloudAddress;
+  /** À plat, contrairement à `AnnounceRequest` : l'API des retours a sa propre forme. */
+  ship_with: { type: "shipping_option_code"; shipping_option_code: string };
+  weight: { value: number; unit: "kg" };
+  dimensions: { length: number; width: number; height: number; unit: "cm" };
+};
+
+export type ReturnGateway = {
+  create(request: ReturnLabelRequest): Promise<{ returnId: string; parcelId: string }>;
+  /** Vide tant que le transporteur n'a pas répondu : l'annonce est asynchrone. */
+  tracking(returnId: string): Promise<{ trackingNumber: string | null; trackingUrl: string | null }>;
+  label(parcelId: string): Promise<ArrayBuffer>;
+};
+
+const createdReturnSchema = z.object({
+  return_id: z.union([z.number(), z.string()]).transform(String),
+  parcel_id: z.union([z.number(), z.string()]).transform(String),
+});
+
+const returnTrackingSchema = z.object({
+  tracking_number: z.string().nullish(),
+  tracking_url: z.string().nullish(),
+});
+
+const sendcloudReturns: ReturnGateway = {
+  async create(body) {
+    // Une seule tentative : la documentation ne dit pas ce que rend une
+    // référence rejouée. Après une réponse perdue, un humain vérifie.
+    const response = await request(
+      "/returns",
+      { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) },
+      { attempts: 1, timeoutMs: TIMEOUT_MS },
+    );
+    if (!response.ok) throw await rejection(response);
+    const raw: unknown = await response.json().catch(() => null);
+    const parsed = createdReturnSchema.safeParse(raw && typeof raw === "object" && "data" in raw ? raw.data : raw);
+    if (!parsed.success) throw new SendcloudError("unavailable", "Réponse de Sendcloud illisible.");
+    return { returnId: parsed.data.return_id, parcelId: parsed.data.parcel_id };
+  },
+  async tracking(returnId) {
+    const response = await request(`/returns/${encodeURIComponent(returnId)}`);
+    if (!response.ok) throw await rejection(response);
+    const raw: unknown = await response.json().catch(() => null);
+    const parsed = returnTrackingSchema.safeParse(raw && typeof raw === "object" && "data" in raw ? raw.data : raw);
+    return {
+      trackingNumber: (parsed.success && parsed.data.tracking_number) || null,
+      trackingUrl: (parsed.success && parsed.data.tracking_url) || null,
+    };
+  },
+  label: sendcloudGateway.label,
+};
+
 // --- Points relais (HEP-71) --------------------------------------------------
 
 export type PickupPointGateway = {
@@ -416,6 +475,37 @@ export function shippingGateway(): ShippingGateway {
   // que le Stripe simulé, interdit sur la vraie production.
   if (process.env.NODE_ENV !== "production" || fakeStripeEnabled()) return simulatedGateway;
   return { announce: unconfigured, label: unconfigured, cancel: unconfigured };
+}
+
+/** Même garde que `shippingGateway`. */
+export const simulatedReturns: ReturnGateway = {
+  async create({ external_reference: reference }) {
+    return { returnId: `sim-${reference}`, parcelId: `sim-${reference}` };
+  },
+  async tracking(returnId) {
+    return { trackingNumber: `RET${returnId.replace(/^sim-|-/g, "").slice(0, 12).toUpperCase()}`, trackingUrl: null };
+  },
+  async label(parcelId) {
+    return placeholderPdf(`RETOUR SIMULE ${parcelId.slice(0, 16)}`);
+  },
+};
+
+/** Option de retour du contrat. `null` : pas d'étiquette de retour proposée. */
+export function returnOptionCode(env: Record<string, string | undefined> = process.env): string | null {
+  if (env.VERCEL_ENV !== "production") return TEST_OPTION_CODE;
+  return env.SENDCLOUD_OPTION_RETOUR || null;
+}
+
+/**
+ * Hors production, **toujours** la simulation, clés présentes ou non : rien ne
+ * dit que l'option de test gratuite vaut aussi pour les retours. `null` en
+ * production tant que l'option n'est pas réglée.
+ */
+export function returnGateway(): ReturnGateway | null {
+  if (process.env.VERCEL_ENV === "production") {
+    return isSendcloudConfigured() && returnOptionCode() ? sendcloudReturns : null;
+  }
+  return simulatedReturns;
 }
 
 export function pickupPointGateway(): PickupPointGateway {

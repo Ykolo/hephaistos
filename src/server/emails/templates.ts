@@ -1,6 +1,7 @@
 import type { CompanyInfo } from "@/lib/company";
 import { formatLongDate } from "@/lib/dates";
 import { formatPrice } from "@/lib/format";
+import { RETURN_KIND_LABEL, type ReturnKind } from "@/lib/returns";
 import { renderHtml, renderText, type Block } from "./layout";
 
 /**
@@ -34,7 +35,31 @@ export type ShipmentEmailData = {
   trackingNumber: string | null;
 };
 
+/** Une demande de retour (HEP-73), telle que ses mails la racontent. */
+export type ReturnEmailData = {
+  kind: ReturnKind;
+  items: { name: string; qty: number }[];
+  /** Précision du client. Vide pour une rétractation. */
+  reason: string;
+  requestedAt: Date;
+  /** Page où suivre la demande. */
+  pageUrl: string;
+};
+
 export type TemplateData = {
+  "retour-demande": { order: OrderEmailData; request: ReturnEmailData };
+  "retour-accepte": {
+    order: OrderEmailData;
+    request: ReturnEmailData;
+    /** Consigne de l'atelier, si elle en a laissé une. */
+    note: string | null;
+    /** Où renvoyer le colis. `null` : rien à renvoyer. */
+    returnAddress: string | null;
+    /** Étiquette prépayée : son lien, `"pending"` si elle suit, `null` sinon. */
+    labelUrl: string | null;
+  };
+  "retour-etiquette": { order: OrderEmailData; labelUrl: string };
+  "retour-refuse": { order: OrderEmailData; request: ReturnEmailData; note: string };
   "commande-confirmee": { order: OrderEmailData };
   "precommande-enregistree": { order: OrderEmailData };
   "commande-expediee": { order: OrderEmailData; shipment: ShipmentEmailData | null };
@@ -100,6 +125,22 @@ function shippedBlocks(order: OrderEmailData, shipment: ShipmentEmailData | null
   return blocks;
 }
 
+const dateTime = new Intl.DateTimeFormat("fr-FR", { timeZone: "Europe/Paris", dateStyle: "long", timeStyle: "short" });
+
+function returnSummary(request: ReturnEmailData): Block[] {
+  return [
+    { kind: "heading", text: RETURN_KIND_LABEL[request.kind] },
+    { kind: "lines", rows: request.items.map((i) => ({ label: i.name, value: `× ${i.qty}` })) },
+    ...(request.reason ? [{ kind: "paragraph" as const, text: `Votre message : ${request.reason}` }] : []),
+  ];
+}
+
+function returnButton(request: ReturnEmailData): Block {
+  return { kind: "button", label: "Suivre mon retour", url: request.pageUrl };
+}
+
+const PACKING = "Glissez dans le colis un papier avec votre numéro de commande, et gardez la preuve de dépôt.";
+
 const CONTENT: { [K in TemplateName]: (data: TemplateData[K]) => Content } = {
   "commande-confirmee": ({ order }) => ({
     subject: `Votre commande ${order.number} est confirmée`,
@@ -163,7 +204,7 @@ const CONTENT: { [K in TemplateName]: (data: TemplateData[K]) => Content } = {
       { kind: "paragraph", text: "Votre colis est arrivé. Nous espérons que vos soins vous plairont." },
       {
         kind: "paragraph",
-        text: "Un produit abîmé, un colis incomplet ? Répondez simplement à ce message : nous nous en occupons.",
+        text: "Un produit abîmé, un colis incomplet, un retour ? Faites votre demande depuis la page de votre commande, ou répondez simplement à ce message.",
       },
       followButton(order),
     ],
@@ -215,6 +256,97 @@ const CONTENT: { [K in TemplateName]: (data: TemplateData[K]) => Content } = {
       },
       { kind: "note", text: BANK_DELAY },
       followButton(order),
+    ],
+  }),
+
+  // Accusé de réception d'une rétractation : contenu, date et heure de la
+  // déclaration, sur un support durable (code de la consommation, art. L221-21).
+  "retour-demande": ({ order, request }) => ({
+    subject:
+      request.kind === "WITHDRAWAL"
+        ? `Votre rétractation pour la commande ${order.number}`
+        : `Votre demande de retour pour la commande ${order.number}`,
+    preheader: "Nous avons bien reçu votre demande.",
+    reason: ORDER_REASON,
+    blocks: [
+      {
+        kind: "paragraph",
+        text: `Nous avons bien reçu votre ${
+          request.kind === "WITHDRAWAL" ? "déclaration de rétractation" : "demande de retour"
+        } pour la commande ${order.number}, le ${dateTime.format(request.requestedAt)} (heure de Paris).`,
+      },
+      ...returnSummary(request),
+      {
+        kind: "paragraph",
+        text: "Nous l'examinons et vous écrirons pour la suite. N'envoyez pas encore le colis : nous vous indiquerons où et comment.",
+      },
+      { kind: "note", text: "Conservez ce message : il atteste de la date de votre demande." },
+      returnButton(request),
+    ],
+  }),
+
+  "retour-accepte": ({ order, request, note, returnAddress, labelUrl }) => {
+    const ours = request.kind === "DEFECT";
+    const steps: Block[] = !returnAddress
+      ? [{ kind: "paragraph", text: "Vous n'avez rien à renvoyer : nous préparons votre remboursement." }]
+      : labelUrl === "pending"
+        ? [{ kind: "paragraph", text: "Les frais de renvoi sont à notre charge. Attendez l'étiquette prépayée avant d'expédier : elle vous parviendra dans un prochain message." }]
+        : [
+            ...(labelUrl
+              ? [
+                  { kind: "paragraph" as const, text: "Les frais de renvoi sont à notre charge. Imprimez l'étiquette, collez-la sur le colis et déposez-le chez le transporteur." },
+                  { kind: "button" as const, label: "Télécharger l'étiquette", url: labelUrl },
+                ]
+              : [
+                  { kind: "paragraph" as const, text: `Renvoyez les produits à cette adresse : ${returnAddress}` },
+                  {
+                    kind: "paragraph" as const,
+                    text: ours
+                      ? "Les frais de renvoi sont à notre charge : gardez le reçu, nous vous les remboursons."
+                      : request.kind === "WITHDRAWAL"
+                        ? "Expédiez-les dans les 14 jours suivant votre demande, scellés et dans leur emballage d'origine. Les frais de renvoi sont à votre charge."
+                        : "Les frais de renvoi sont à votre charge.",
+                  },
+                ]),
+            { kind: "note", text: PACKING },
+          ];
+    return {
+      subject: `Votre retour est accepté — commande ${order.number}`,
+      preheader: returnAddress ? "Voici comment renvoyer vos produits." : "Nous préparons votre remboursement.",
+      reason: ORDER_REASON,
+      blocks: [
+        { kind: "paragraph", text: `Votre demande de retour pour la commande ${order.number} est acceptée.` },
+        ...(note ? [{ kind: "paragraph" as const, text: note }] : []),
+        ...steps,
+        ...returnSummary(request),
+        returnButton(request),
+      ],
+    };
+  },
+
+  "retour-etiquette": ({ order, labelUrl }) => ({
+    subject: `Votre étiquette de retour — commande ${order.number}`,
+    preheader: "Imprimez-la et déposez votre colis.",
+    reason: ORDER_REASON,
+    blocks: [
+      {
+        kind: "paragraph",
+        text: "Votre étiquette de retour prépayée est prête. Imprimez-la, collez-la sur le colis et déposez-le chez le transporteur.",
+      },
+      { kind: "button", label: "Télécharger l'étiquette", url: labelUrl },
+      { kind: "note", text: PACKING },
+    ],
+  }),
+
+  "retour-refuse": ({ order, request, note }) => ({
+    subject: `Votre demande de retour — commande ${order.number}`,
+    preheader: "Nous ne pouvons pas accepter ce retour.",
+    reason: ORDER_REASON,
+    blocks: [
+      { kind: "paragraph", text: `Nous ne pouvons pas accepter votre retour pour la commande ${order.number}.` },
+      { kind: "paragraph", text: `Motif : ${note}` },
+      ...returnSummary(request),
+      { kind: "paragraph", text: "Vous n'êtes pas d'accord, ou un élément nous a échappé ? Répondez simplement à ce message." },
     ],
   }),
 

@@ -43,6 +43,7 @@ commande, lot…).
 | Écran               | À quoi il sert                                     |
 | ------------------- | -------------------------------------------------- |
 | **Commandes**       | La pile du jour, retrouver une commande, la traiter |
+| **Retours**         | Les demandes à examiner, puis à rembourser          |
 | **Produits**        | Voir la liste, ouvrir une fiche                     |
 | **Fiche produit**   | Tout modifier : prix, textes, photos, mise en vente |
 | **Lots**            | Enregistrer une réception de marchandise            |
@@ -298,6 +299,28 @@ paiement, elle peut être **remboursée**, en totalité ou en partie.
 une demande de retour — et là, c'est toi qui décides si le produit revient en
 stock ou part au rebut. Pour un cosmétique ouvert, la réponse est le rebut.
 
+### Les retours
+
+Le client fait sa demande depuis la page de sa commande. Tu reçois un mail, et
+le compteur de l'écran **Retours** monte. Tout se traite sur la fiche commande,
+section **Retours** :
+
+1. **Accepter ou refuser.** Un refus demande un motif : le client le lira. Pour
+   un produit cassé, tu peux décocher « Le client doit renvoyer le produit ».
+2. **Colis reçu.** Par défaut, **tout part au rebut**. Ne remets en vente que ce
+   qui est scellé et jamais ouvert, produit par produit.
+3. **Rembourser.** Le montant est proposé. Le port initial est dû quand toute la
+   commande revient ; pas pour un retour partiel. L'avoir et le mail partent à
+   la confirmation de Stripe.
+
+Le client a **14 jours après la réception** pour se rétracter, sans se
+justifier, et tu as 14 jours pour le rembourser (ou jusqu'à l'arrivée du colis).
+Les frais de renvoi sont à sa charge, sauf produit abîmé ou défectueux : là, tu
+peux joindre une **étiquette prépayée**, une fois Sendcloud réglé.
+
+Une demande reçue par mail ou par téléphone ? **Saisir une demande de retour**,
+sur la fiche.
+
 ### L'annulation
 
 Trois choses arrivent en même temps, et **soit les trois réussissent, soit
@@ -397,7 +420,6 @@ directeur de la publication, contact, hébergeur.
 
 ## Ce qui manque encore
 
-- **Le remboursement depuis la fiche commande** — il arrive avec Stripe.
 - **Le paiement** — le compte Stripe doit être ouvert (dossier société, réseau
   Cartes Bancaires).
 - **Les mails** — le moteur sait *quel* mail envoyer, mais rien n'est encore

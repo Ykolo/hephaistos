@@ -138,6 +138,7 @@ describe("chaque route d'API est classée", () => {
     "/api/newsletter/confirm": "jeton",
     "/api/newsletter/subscribe": "public",
     "/api/newsletter/unsubscribe": "jeton",
+    "/api/retours/x": "jeton",
     "/api/sendcloud/webhook": "signature",
     "/api/stripe/webhook": "signature",
   };

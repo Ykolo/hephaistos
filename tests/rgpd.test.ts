@@ -154,6 +154,9 @@ describe("effacement", () => {
     const dispute = await testDb.dispute.create({
       data: { orderId: guest.id, stripeDisputeId: `dp_${guest.id}`, amountCents: 5390, reason: "fraudulent", status: "won", evidence: { customer_name: "Jules Forgeron" } },
     });
+    const closedReturn = await testDb.returnRequest.create({
+      data: { orderId: guest.id, reason: "Jules a une réaction", decisionNote: "Bonjour Jules", trackingNumber: "RET1", status: "REJECTED" },
+    });
     const bystander = await customer();
     const theirs = await order({ userId: bystander.id, email: bystander.email });
 
@@ -174,6 +177,11 @@ describe("effacement", () => {
     expect(await testDb.customer.count({ where: { email: u.email } })).toBe(0);
     expect((await testDb.dispute.findUniqueOrThrow({ where: { id: dispute.id } })).evidence).toBeNull();
     await testDb.dispute.delete({ where: { id: dispute.id } });
+    expect(await testDb.returnRequest.findUniqueOrThrow({ where: { id: closedReturn.id } })).toMatchObject({
+      reason: "",
+      decisionNote: null,
+      trackingNumber: null,
+    });
     // Un recalcul ne recrée pas de fiche pour la commande anonymisée.
     expect(await refreshCustomer(testDb, `supprime+${o.id}@${ANONYMIZED_EMAIL_DOMAIN}`)).toBeNull();
     expect(propagation.brevo).toMatch(/non configuré|supprimé|absent/);

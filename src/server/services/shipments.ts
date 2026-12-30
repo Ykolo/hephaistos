@@ -11,6 +11,7 @@ import {
   shippingOptionCode,
   type AnnouncedParcel,
   type AnnounceRequest,
+  type SendcloudAddress,
   type ShippingGateway,
 } from "../sendcloud";
 import { carrierTrackingUrl } from "@/lib/order-tracking";
@@ -91,6 +92,11 @@ export async function estimateOrderWeight(db: Tx, orderId: string): Promise<numb
 
 function sender(company: CompanyInfo, senderAddressId: string | undefined): AnnounceRequest["from_address"] {
   if (senderAddressId) return { sender_address_id: Number(senderAddressId) };
+  return companyAddress(company);
+}
+
+/** L'atelier : expéditeur d'un colis, destinataire d'un retour (HEP-73). */
+export function companyAddress(company: CompanyInfo): SendcloudAddress {
   const { line1, line2, postalCode, city, country } = company.address;
   if (!line1.trim() || !postalCode.trim() || !city.trim()) {
     throw new SendcloudError("rejected", "Adresse d'expéditeur incomplète : à renseigner dans les réglages entreprise.");
@@ -105,6 +111,21 @@ function sender(company: CompanyInfo, senderAddressId: string | undefined): Anno
     country_code: country,
     email: company.contactEmail,
     ...(company.contactPhone ? { phone_number: company.contactPhone } : {}),
+  };
+}
+
+/** Le client : destinataire d'un colis, expéditeur d'un retour (HEP-73). */
+export function customerAddress(to: Address, email: string): SendcloudAddress {
+  return {
+    name: `${to.firstName} ${to.lastName}`,
+    ...(to.company ? { company_name: to.company } : {}),
+    address_line_1: to.line1,
+    ...(to.line2 ? { address_line_2: to.line2 } : {}),
+    postal_code: to.postalCode,
+    city: to.city,
+    country_code: to.country,
+    phone_number: to.phone,
+    email,
   };
 }
 
@@ -139,17 +160,7 @@ export function buildAnnounceRequest(input: {
     external_reference_id: shipment.sendcloudReference,
     order_number: order.number,
     from_address: sender(company, env.SENDCLOUD_SENDER_ADDRESS_ID),
-    to_address: {
-      name: `${to.firstName} ${to.lastName}`,
-      ...(to.company ? { company_name: to.company } : {}),
-      address_line_1: to.line1,
-      ...(to.line2 ? { address_line_2: to.line2 } : {}),
-      postal_code: to.postalCode,
-      city: to.city,
-      country_code: to.country,
-      phone_number: to.phone,
-      email: order.email,
-    },
+    to_address: customerAddress(to, order.email),
     ...(pickup ? { to_service_point: { id: pickup } } : {}),
     ship_with: { type: "shipping_option_code", properties: { shipping_option_code: optionCode } },
     label_details: { mime_type: "application/pdf", dpi: 72 },

@@ -5,6 +5,7 @@ import { adminRoutes, reviewRoutes } from "@/lib/routes";
 import { requireAdminPage } from "@/server/admin-guard";
 import { db } from "@/server/db";
 import { countNewMessages } from "@/server/services/messages";
+import { countReturnsToHandle } from "@/server/services/returns";
 import { countPendingReviews } from "@/server/services/reviews";
 
 /**
@@ -28,7 +29,11 @@ export default function BackOfficeLayout({ children }: { children: React.ReactNo
 
 async function AdminGate({ children }: { children: React.ReactNode }) {
   const session = await requireAdminPage();
-  const [newMessages, pendingReviews] = await Promise.all([countNewMessages(db), countPendingReviews(db)]);
+  const [newMessages, pendingReviews, returnsToHandle] = await Promise.all([
+    countNewMessages(db),
+    countPendingReviews(db),
+    countReturnsToHandle(db),
+  ]);
 
   return (
     <>
@@ -47,6 +52,15 @@ async function AdminGate({ children }: { children: React.ReactNode }) {
           </Link>
           <Link href={adminRoutes.orders} className="underline underline-offset-4">
             Commandes
+          </Link>
+          <Link href={adminRoutes.returns} className="underline underline-offset-4">
+            Retours
+            {returnsToHandle > 0 && (
+              <span className="ml-1 font-semibold">
+                ({returnsToHandle}
+                <span className="sr-only"> à traiter</span>)
+              </span>
+            )}
           </Link>
           <Link href={adminRoutes.customers} className="underline underline-offset-4">
             Clients

@@ -178,7 +178,7 @@ export function OrderCancelForm({
       {!cancelable ? (
         <p className="m-0 text-[12.5px] text-muted-ink">
           {shipped
-            ? "Cette commande est partie : elle ne s'annule plus. Un retour se rembourse ci-dessous."
+            ? "Cette commande est partie : elle ne s'annule plus. Un retour se traite dans la section « Retours »."
             : "Cette commande est close."}
         </p>
       ) : paid ? (

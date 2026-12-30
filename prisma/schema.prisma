@@ -419,7 +419,8 @@ model Refund {
   createdAt      DateTime     @default(now())
   settledAt      DateTime?
 
-  creditNote CreditNote?
+  creditNote    CreditNote?
+  returnRequest ReturnRequest?
 
   @@index([orderId, status])
 }
@@ -564,16 +565,52 @@ model ShippingRate {
   @@index([active, method, maxWeightGrams])
 }
 
+/// Demande de retour (HEP-73). Les transitions vivent dans
+/// `services/returns.ts` ; `refundCents` n'est qu'une copie, le montant qui
+/// compte est celui de `Refund`.
 model ReturnRequest {
-  id          String       @id @default(uuid())
-  order       Order        @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  orderId     String
-  reason      String
-  status      ReturnStatus @default(REQUESTED)
+  id      String       @id @default(uuid())
+  order   Order        @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  orderId String
+  kind    ReturnKind   @default(OTHER)
+  /// Précision du client. Vide pour une rétractation : la loi n'en exige aucune.
+  reason  String
+  /// Articles concernés : `[{ orderItemId, qty }]`.
+  lines   Json?
+  status  ReturnStatus @default(REQUESTED)
+  /// `@client`, ou l'admin qui a saisi la demande.
+  actorId String?
+
+  /// Mot de l'admin au client : consigne de retour, ou motif du refus.
+  decisionNote   String?
+  /// `false` : remboursé sans renvoi (produit cassé, photo à l'appui).
+  parcelExpected Boolean @default(true)
+  /// Remis en vente à la réception : `[{ orderItemId, qty }]`. Vide = tout au rebut.
+  restocked      Json?
+
+  refund      Refund? @relation(fields: [refundId], references: [id], onDelete: SetNull)
+  refundId    String? @unique
   refundCents Int?
-  createdAt   DateTime     @default(now())
+
+  /// Étiquette de retour, à nos frais. La référence est envoyée à Sendcloud et
+  /// ne change jamais : rejouée, elle ne paie pas une seconde étiquette.
+  labelReference    String?   @unique
+  labelRequestedAt  DateTime?
+  labelError        String?
+  sendcloudReturnId String?   @unique
+  sendcloudParcelId String?   @unique
+  trackingNumber    String?
+  trackingUrl       String?
+
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @default(now()) @updatedAt
+  approvedAt DateTime?
+  rejectedAt DateTime?
+  receivedAt DateTime?
+  refundedAt DateTime?
 
   @@index([orderId])
+  @@index([status, createdAt])
 }
 
 // --- Réductions ------------------------------------------------------------
@@ -1002,6 +1039,12 @@ enum ShipmentState {
   /// Annulation acceptée par Sendcloud, pas encore par le transporteur.
   CANCELING
   CANCELED
+}
+
+enum ReturnKind {
+  WITHDRAWAL // rétractation, 14 jours après réception
+  DEFECT // abîmé, défectueux, non conforme : à nos frais
+  OTHER
 }
 
 enum ReturnStatus {

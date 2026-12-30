@@ -31,7 +31,7 @@ const eventSchema = z.object({
 });
 
 /**
- * - `ignored` : rien à faire (test, retour, colis créé hors du site) ;
+ * - `ignored` : rien à faire (test, colis créé hors du site) ;
  * - `retry` : le webhook a devancé notre propre écriture, à rejouer.
  */
 export type SendcloudOutcome = { status: "processed" | "ignored" | "retry"; mail: OrderMail | null };
@@ -45,7 +45,20 @@ const CANCELED_ID = 2000;
 
 export async function handleSendcloudEvent(db: PrismaClient, body: unknown): Promise<SendcloudOutcome> {
   const { action, parcel, carrier_status_change_timestamp: changedAt } = eventSchema.parse(body);
-  if (action !== "parcel_status_changed" || !parcel || parcel.is_return) return outcome("ignored");
+  if (action !== "parcel_status_changed" || !parcel) return outcome("ignored");
+  if (parcel.is_return) {
+    // Le numéro d'un retour arrive après l'étiquette (HEP-73). Le reste est
+    // ignoré : seul l'atelier dit qu'un retour est reçu, et dans quel état.
+    if (!parcel.tracking_number && !parcel.tracking_url) return outcome("ignored");
+    const { count } = await db.returnRequest.updateMany({
+      where: { sendcloudParcelId: parcel.id },
+      data: {
+        ...(parcel.tracking_number ? { trackingNumber: parcel.tracking_number } : {}),
+        ...(parcel.tracking_url ? { trackingUrl: parcel.tracking_url } : {}),
+      },
+    });
+    return outcome(count > 0 ? "processed" : "ignored");
+  }
 
   return db.$transaction(async (tx) => {
     const shipment = await tx.shipment.findUnique({
