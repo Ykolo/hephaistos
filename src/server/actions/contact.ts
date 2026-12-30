@@ -6,6 +6,7 @@ import { ActionError } from "../errors";
 import { formAction } from "../action";
 import { RATE_LIMITS } from "../ratelimit";
 import { db } from "../db";
+import { deliverEmail } from "../emails/deliver";
 import { currentIpHash } from "../ip";
 import {
   CONTACT_REPLY_DELAY,
@@ -35,7 +36,12 @@ export const submitContact = formAction(
     }
 
     const stored = await storeContactMessage(db, input, { ipHash: await currentIpHash() });
-    after(() => notifyContactMessage(stored));
+    // Le message est déjà en base : le journal n'en garde ni le texte ni l'objet.
+    after(() =>
+      notifyContactMessage(stored, async (mail) => {
+        await deliverEmail(mail, { template: "contact", keepContent: false, journalSubject: "Formulaire de contact" });
+      }),
+    );
 
     return { received: true, replyDelay: CONTACT_REPLY_DELAY };
   },

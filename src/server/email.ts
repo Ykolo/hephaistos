@@ -6,8 +6,9 @@ import { captureCritical } from "./observability";
  * Volontairement minimal : un appel HTTP à l'API Resend, sans SDK. C'est
  * l'adaptateur Resend ; les mails transactionnels (commande, mot de passe
  * oublié) passent par `emails/send.ts` (HEP-66), qui rend le gabarit de
- * marque puis appelle `sendEmail`. La file d'attente avec réessai viendra
- * remplacer le corps de cette fonction sans que ses appelants changent.
+ * marque. Tous les mails du site partent par `deliverEmail`
+ * (`emails/deliver.ts`), qui tient la file d'attente et le journal ; ici, un
+ * seul appel, sans réessai.
  *
  * Sans `RESEND_API_KEY` :
  * - en local et en test, le message va dans une boîte d'envoi en mémoire et
@@ -40,20 +41,40 @@ export function outboxForTests(): readonly EmailMessage[] {
   return outbox;
 }
 
+/** `permanent` : renvoyer le même mail donnerait le même refus. */
+export class EmailError extends Error {
+  constructor(message: string, readonly permanent = false) {
+    super(message);
+    this.name = "EmailError";
+  }
+}
+
+/** Envoi avec alerte immédiate, sans file ni journal. */
 export async function sendEmail(message: EmailMessage): Promise<void> {
+  try {
+    await postEmail(message);
+  } catch (error) {
+    captureCritical("email", error, { subject: message.subject });
+    throw error;
+  }
+}
+
+/**
+ * Un appel à Resend. Rend son identifiant (`null` en local, sans clé).
+ * `idempotencyKey` : Resend n'envoie qu'une fois le même mail sous 24 h.
+ */
+export async function postEmail(message: EmailMessage, idempotencyKey?: string): Promise<string | null> {
   const apiKey = process.env.RESEND_API_KEY;
 
   if (!apiKey) {
     if (process.env.NODE_ENV === "production") {
-      const error = new Error("RESEND_API_KEY absent : email non envoyé.");
-      captureCritical("email", error, { subject: message.subject });
-      throw error;
+      throw new EmailError("RESEND_API_KEY absent : email non envoyé.");
     }
     outbox.push(message);
     // Destinataire masqué : même en local, pas d'adresse en clair dans les
     // journaux (cf. sentry-scrub). Le texte contient le lien à ouvrir.
     console.info(`[email] ${message.subject}\n${message.text}`);
-    return;
+    return null;
   }
 
   const response = await fetch("https://api.resend.com/emails", {
@@ -61,7 +82,9 @@ export async function sendEmail(message: EmailMessage): Promise<void> {
     headers: {
       Authorization: `Bearer ${apiKey}`,
       "Content-Type": "application/json",
+      ...(idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {}),
     },
+    signal: AbortSignal.timeout(15_000),
     body: JSON.stringify({
       from: process.env.RESEND_FROM_EMAIL ?? "commandes@hephaistosparis.com",
       to: [message.to],
@@ -74,10 +97,12 @@ export async function sendEmail(message: EmailMessage): Promise<void> {
   });
 
   if (!response.ok) {
-    const error = new Error(`Resend a refusé l'envoi (HTTP ${response.status}).`);
-    captureCritical("email", error, { subject: message.subject });
-    throw error;
+    // 400 et 422 : adresse ou contenu refusés. Le reste (clé, domaine, quota,
+    // panne) se corrige côté compte : le mail attend.
+    throw new EmailError(`Resend a refusé l'envoi (HTTP ${response.status}).`, [400, 422].includes(response.status));
   }
+  const body = (await response.json().catch(() => null)) as { id?: unknown } | null;
+  return typeof body?.id === "string" ? body.id : null;
 }
 
 /** Échappe une valeur avant de l'insérer dans le HTML d'un email. */

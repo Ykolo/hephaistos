@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
 import { defineConfig, devices } from "@playwright/test";
 
@@ -7,12 +8,16 @@ import { defineConfig, devices } from "@playwright/test";
  *
  * Stripe est simulé (`E2E_FAKE_STRIPE=1`, cf. `src/server/stripe-fake.ts`) :
  * le parcours va jusqu'à la redirection vers `checkout.stripe.com`, que les
- * tests interceptent. Le paiement lui-même se vérifie par les tests
- * d'intégration du webhook.
+ * tests interceptent, puis ils confirment le paiement en appelant la vraie
+ * route du webhook, avec une signature valide.
  */
 
 // Comptes de recette : mêmes variables que `bun run accounts:test`.
 if (existsSync(".env.local")) process.loadEnvFile(".env.local");
+
+// Secret du webhook, tiré à chaque exécution. Les workers héritent de cet
+// environnement : ils signent avec la clé que le serveur vérifie.
+process.env.E2E_STRIPE_WEBHOOK_SECRET ??= `whsec_${randomBytes(24).toString("hex")}`;
 
 const PORT = Number(process.env.E2E_PORT ?? 3105);
 const baseURL = `http://localhost:${PORT}`;
@@ -68,6 +73,10 @@ export default defineConfig({
       BETTER_AUTH_URL: baseURL,
       NEXT_PUBLIC_SITE_URL: baseURL,
       E2E_FAKE_STRIPE: "1",
+      STRIPE_WEBHOOK_SECRET: process.env.E2E_STRIPE_WEBHOOK_SECRET,
+      // Même si `.env.local` a de vraies clés : aucun mail, aucun contact ne part.
+      RESEND_API_KEY: "",
+      BREVO_API_KEY: "",
       ADMIN_2FA_EXEMPT_EMAILS: process.env.TEST_ADMIN_EMAIL ?? "admin@hephaistos.test",
       NEXT_TELEMETRY_DISABLED: "1",
     },

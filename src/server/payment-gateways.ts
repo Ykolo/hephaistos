@@ -5,11 +5,14 @@ import type { DisputeGateway } from "./services/disputes";
 import { handleStripeEvent } from "./services/payment-webhook";
 import type { RefundGateway } from "./services/refunds";
 import { isStripeConfigured, stripeRefundGateway } from "./stripe";
+import { fakeStripeEnabled } from "./stripe-fake";
 import { runWebhookEffects } from "./webhook-effects";
 
 /**
  * Passerelle des remboursements et contestations (HEP-60).
  *
+ * - parcours end-to-end (`E2E_FAKE_STRIPE`, refusé en production) : la
+ *   simulation ci-dessous, même sur un build de production ;
  * - clé Stripe présente : Stripe, toujours ;
  * - sans clé, **hors production** : une simulation locale, pour exercer le
  *   parcours complet sans compte Stripe. Elle répond comme Stripe, puis rejoue
@@ -19,6 +22,7 @@ import { runWebhookEffects } from "./webhook-effects";
  *   momentanément indisponible ») sans que rien ne soit remboursé.
  */
 export function paymentGateway(): RefundGateway & DisputeGateway {
+  if (fakeStripeEnabled()) return simulatedGateway;
   if (isStripeConfigured() || process.env.NODE_ENV === "production") return stripeRefundGateway;
   return simulatedGateway;
 }

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { E2E_GUEST_DOMAIN, E2E_PRODUCT } from "./data";
 import { expect, sql, test, testAccount } from "./fixtures";
+import { addToCart, confirmPayment, fillDelivery, interceptStripe, ordersOf, pay } from "./tunnel";
 
 /**
  * Parcours 4 et 5 — connexion client et connexion admin, avec les comptes de
@@ -32,9 +33,24 @@ test("connexion client vers l'espace compte, sans accès au back-office", async 
   await page.goto("/admin");
   await expect(page.getByText(/not found|introuvable/i).first()).toBeVisible();
   await expect(page.getByRole("link", { name: "Commandes" })).toHaveCount(0);
+
+  // Achat avec un compte, dans ce parcours pour ne pas ajouter une connexion :
+  // pas d'email à saisir, et la commande apparaît dans l'espace client.
+  await interceptStripe(page);
+  await addToCart(page, E2E_PRODUCT.slug);
+  await page.goto("/panier");
+  await fillDelivery(page, null);
+  await expect(page.getByText(`Confirmation envoyée à ${customer!.email}.`)).toBeVisible();
+  await pay(page);
+  const order = (await ordersOf(customer!.email)).at(-1)!;
+  await confirmPayment(page, order);
+  await page.goto("/compte");
+  await expect(page.getByRole("main").getByText(order.number).first()).toBeVisible();
 });
 
-test("un mauvais mot de passe ne connecte pas", async ({ page }) => {
+test("un mauvais mot de passe ne connecte pas", async ({ page }, info) => {
+  // Cinq essais par compte et par quart d'heure : un seul navigateur suffit.
+  test.skip(info.project.name !== "chromium", "Quota de connexion par compte.");
   test.skip(!customer, "TEST_CUSTOMER_PASSWORD absent : comptes de recette non configurés.");
   await page.goto("/connexion");
   await page.getByLabel("Email").fill(customer!.email);
@@ -135,11 +151,32 @@ test("connexion admin vers le back-office, étiquettes groupées et suivi (HEP-7
   );
   expect(request).toEqual({ status: "RECEIVED", actorId: "@client" });
   expect(await sql(`SELECT 1 FROM "StockMovement" WHERE "orderId" = $1`, [first.id])).toHaveLength(0);
-  if (!process.env.CI) {
-    // Sans clé Stripe, le remboursement n'est simulé qu'en développement.
-    await returns.getByRole("button", { name: /^Rembourser 29,90/ }).click();
-    await expect(returns.getByText("Remboursé : 29,90")).toBeVisible();
-  }
+  await returns.getByRole("button", { name: /^Rembourser 29,90/ }).click();
+  await expect(returns.getByText("Remboursé : 29,90")).toBeVisible();
+
+  // --- Remboursement partiel, puis du reste, depuis la fiche (HEP-60) ---
+  const refunded = await paidOrder();
+  await sql(`UPDATE "Order" SET "stripePaymentIntentId" = $2 WHERE id = $1`, [refunded.id, `pi_e2e_${refunded.id}`]);
+  await page.goto(`/admin/commandes/fiche?numero=${refunded.number}`);
+  await page.getByRole("radio", { name: "Montant libre" }).check();
+  await page.getByLabel("Montant (€)").fill("10,00");
+  await page.getByLabel("Motif (obligatoire, journalisé)").fill("Geste commercial (e2e)");
+  await page.getByRole("button", { name: "Rembourser", exact: true }).click();
+  await expect(page.getByText(/Reste remboursable : 19,90/)).toBeVisible();
+  await page.getByRole("radio", { name: "Tout ce qui reste" }).check();
+  await page.getByLabel("Motif (obligatoire, journalisé)").fill("Annulation (e2e)");
+  await page.getByRole("button", { name: "Rembourser", exact: true }).click();
+  await expect(page.getByText("Remboursée", { exact: true }).first()).toBeVisible();
+  expect(
+    await sql(`SELECT "amountCents", status FROM "Refund" WHERE "orderId" = $1 ORDER BY "createdAt"`, [refunded.id]),
+  ).toEqual([
+    { amountCents: 1000, status: "SUCCEEDED" },
+    { amountCents: 1990, status: "SUCCEEDED" },
+  ]);
+
+  // --- Journal des mails (HEP-66) : un par remboursement ---
+  await page.goto(`/admin/mails?etat=tous&q=${refunded.number}`);
+  await expect(page.getByRole("cell", { name: `Remboursement de votre commande ${refunded.number}` })).toHaveCount(2);
 
   // --- Stock corrigé depuis la fiche produit (HEP-41), puis remis ---
   const readStock = async () =>

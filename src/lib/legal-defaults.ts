@@ -122,6 +122,7 @@ Contact : {{societe.email}}
 - Commandes : 10 ans, avec leur facture. Si vous demandez l'effacement, elles sont anonymisées : votre nom, votre courriel et votre adresse en sont retirés, seuls restent les articles, les montants et la TVA.
 - Paniers abandonnés : 90 jours.
 - Journal d'activité de l'administration : 12 mois.
+- Journal des mails envoyés (destinataire, objet, état) : 12 mois.
 - Registre des demandes relatives à vos données : 5 ans.
 - Compte client : jusqu'à sa suppression, ou 3 ans après votre dernière activité.
 - Newsletter : jusqu'à votre désinscription, ou 3 ans après votre dernier contact. Une inscription jamais confirmée est effacée après 30 jours.

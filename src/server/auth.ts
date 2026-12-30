@@ -13,7 +13,8 @@ import {
   newCartToken,
 } from "./cart-session";
 import { db } from "./db";
-import { accountEmail, sendEmail, type EmailMessage } from "./email";
+import { accountEmail, type EmailMessage } from "./email";
+import { deliverEmail } from "./emails/deliver";
 import { sendTransactional } from "./emails/send";
 import { ipHashFromHeaders } from "./ip";
 import { consumeRateLimit, RATE_LIMITS, type RateLimitRule } from "./ratelimit";
@@ -55,8 +56,9 @@ const baseURL = siteOrigin();
  * compte. Hors requête Next (tests, scripts), l'envoi part sans attendre.
  */
 function deliverInBackground(message: EmailMessage): void {
-  // L'échec est déjà remonté en alerte par `sendEmail`.
-  inBackground(() => sendEmail(message));
+  // Lien secret : le journal garde la trace de l'envoi, jamais le contenu.
+  // L'échec est déjà remonté en alerte par `deliverEmail`.
+  inBackground(() => deliverEmail(message, { template: "compte", keepContent: false }));
 }
 
 function inBackground(send: () => Promise<unknown>): void {

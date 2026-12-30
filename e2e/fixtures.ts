@@ -1,3 +1,4 @@
+import { randomInt } from "node:crypto";
 import { test as base, expect } from "@playwright/test";
 import pg from "pg";
 
@@ -5,9 +6,17 @@ import pg from "pg";
  * `test` des parcours : le bandeau cookies, qui s'ouvre au premier passage et
  * recouvre le bas de page, est refusé dès qu'il apparaît — comme le ferait
  * un visiteur pressé. Refuser ne change rien au tunnel d'achat (HEP-93).
+ *
+ * Chaque test a sa propre adresse IP : les quotas (paiements, connexions)
+ * restent ceux du site, mais ne s'additionnent pas d'un parcours à l'autre.
  */
 export const test = base.extend({
-  page: async ({ page }, provide) => {
+  page: async ({ page, baseURL }, provide) => {
+    const ip = `10.${randomInt(256)}.${randomInt(256)}.${randomInt(1, 255)}`;
+    // Seulement vers le site : un en-tête inconnu ferait échouer les autres.
+    await page.route(`${baseURL}/**`, (route) =>
+      route.fallback({ headers: { ...route.request().headers(), "x-real-ip": ip, "x-forwarded-for": ip } }),
+    );
     const banner = page.getByRole("dialog", { name: "Vos cookies, votre choix" });
     await page.addLocatorHandler(banner, async () => {
       await banner.getByRole("button", { name: "Tout refuser" }).click();

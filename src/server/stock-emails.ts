@@ -1,7 +1,7 @@
 import { after } from "next/server";
 import { adminRoutes } from "@/lib/routes";
 import { db } from "./db";
-import { sendEmail } from "./email";
+import { deliverEmail } from "./emails/deliver";
 import { captureError } from "./observability";
 import { html } from "./refund-emails";
 import { readCompanySettings } from "./services/company";
@@ -33,12 +33,15 @@ export async function sendLowStockAlert(productIds: readonly string[]): Promise<
     products.length === 1
       ? { href: absoluteUrl(adminRoutes.product(products[0].slug)), label: "Ouvrir la fiche produit" }
       : { href: absoluteUrl(adminRoutes.dashboard), label: "Ouvrir le tableau de bord" };
-  await sendEmail({
-    to,
-    subject: products.length === 1 ? `Stock bas — ${products[0].name}` : `Stock bas — ${products.length} produits`,
-    text: [...lines, link.href].join("\n\n"),
-    html: html(lines, link),
-  });
+  await deliverEmail(
+    {
+      to,
+      subject: products.length === 1 ? `Stock bas — ${products[0].name}` : `Stock bas — ${products.length} produits`,
+      text: [...lines, link.href].join("\n\n"),
+      html: html(lines, link),
+    },
+    { template: "alerte-stock-bas" },
+  );
 }
 
 /** Après la réponse, sans jamais faire échouer l'action. */

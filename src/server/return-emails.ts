@@ -3,7 +3,7 @@ import { formatAddress } from "@/lib/company";
 import { RETURN_KIND_LABEL, returnLines } from "@/lib/returns";
 import { adminRoutes, routes } from "@/lib/routes";
 import { db } from "./db";
-import { sendEmail } from "./email";
+import { deliverEmail } from "./emails/deliver";
 import { sendTransactional } from "./emails/send";
 import type { ReturnEmailData } from "./emails/templates";
 import { captureError } from "./observability";
@@ -43,7 +43,10 @@ async function load(returnId: string) {
 export async function sendReturnRequested(returnId: string): Promise<void> {
   const data = await load(returnId);
   if (!data) return;
-  await sendTransactional("retour-demande", data.order.email, { order: data.email, request: data.request }, { orderId: data.row.orderId });
+  await sendTransactional("retour-demande", data.order.email, { order: data.email, request: data.request }, {
+    orderId: data.row.orderId,
+    dedupeKey: `retour-demande:${returnId}`,
+  });
 }
 
 /** Alerte à la boutique. Sans le message du client : il se lit dans l'admin. */
@@ -58,12 +61,15 @@ export async function sendReturnAlert(returnId: string): Promise<void> {
       ? ["Une rétractation se rembourse dans les 14 jours, ou à la réception du colis si elle est plus tardive."]
       : []),
   ];
-  await sendEmail({
-    to,
-    subject: `Demande de retour — ${data.order.number}`,
-    text: [...paragraphs, link.href].join("\n\n"),
-    html: html(paragraphs, link),
-  });
+  await deliverEmail(
+    {
+      to,
+      subject: `Demande de retour — ${data.order.number}`,
+      text: [...paragraphs, link.href].join("\n\n"),
+      html: html(paragraphs, link),
+    },
+    { template: "alerte-retour", dedupeKey: `alerte-retour:${returnId}` },
+  );
 }
 
 export async function sendReturnApproved(returnId: string, labelPending: boolean): Promise<void> {
@@ -81,14 +87,17 @@ export async function sendReturnApproved(returnId: string, labelPending: boolean
       returnAddress: data.row.parcelExpected ? address : null,
       labelUrl: data.labelUrl ?? (labelPending ? "pending" : null),
     },
-    { orderId: data.row.orderId },
+    { orderId: data.row.orderId, dedupeKey: `retour-accepte:${returnId}` },
   );
 }
 
 export async function sendReturnLabel(returnId: string): Promise<void> {
   const data = await load(returnId);
   if (!data?.labelUrl) return;
-  await sendTransactional("retour-etiquette", data.order.email, { order: data.email, labelUrl: data.labelUrl }, { orderId: data.row.orderId });
+  await sendTransactional("retour-etiquette", data.order.email, { order: data.email, labelUrl: data.labelUrl }, {
+    orderId: data.row.orderId,
+    dedupeKey: `retour-etiquette:${data.row.sendcloudParcelId}`,
+  });
 }
 
 export async function sendReturnRejected(returnId: string): Promise<void> {
@@ -98,7 +107,7 @@ export async function sendReturnRejected(returnId: string): Promise<void> {
     "retour-refuse",
     data.order.email,
     { order: data.email, request: data.request, note: data.row.decisionNote ?? "" },
-    { orderId: data.row.orderId },
+    { orderId: data.row.orderId, dedupeKey: `retour-refuse:${returnId}` },
   );
 }
 

@@ -5,6 +5,7 @@ import {
   safeTrackingUrl,
   trackingSteps,
 } from "@/lib/order-tracking";
+import { formatLongDate } from "@/lib/dates";
 import { cn } from "@/lib/utils";
 
 const dateFmt = new Intl.DateTimeFormat("fr-FR", {
@@ -73,7 +74,7 @@ export function OrderTracking({
 
       {preorderShipsAt && (status === "PAID" || status === "PREPARING") && (
         <p className="m-0 mt-4 text-[13px] text-muted-ink">
-          Précommande : expédition prévue à partir du {dateFmt.format(preorderShipsAt)}.
+          Précommande : expédition prévue à partir du {formatLongDate(preorderShipsAt)}.
         </p>
       )}
 

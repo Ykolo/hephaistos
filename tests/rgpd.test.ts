@@ -113,6 +113,7 @@ describe("export", () => {
     const guest = await order({ userId: null, email: u.email.toUpperCase() });
     const other = await order({ userId: null, email: newEmail() });
     await sideData(u.email);
+    await testDb.email.create({ data: { template: "t", to: u.email, subject: "Colis parti", html: "corps", text: "corps" } });
 
     const data = await exportSubjectData(testDb, { userId: u.id, email: u.email });
     expect(data.format).toBe("hephaistos-export-v1");
@@ -124,6 +125,8 @@ describe("export", () => {
     expect(data.orders.find((o) => o.number === mine.number)?.invoice?.number).toMatch(/^FA-TEST-/);
     expect(data.reviews).toHaveLength(1);
     expect(data.messages).toHaveLength(1);
+    expect(data.emails).toEqual([expect.objectContaining({ subject: "Colis parti", status: "PENDING" })]);
+    await testDb.email.deleteMany({ where: { to: u.email } });
     expect(data.newsletter?.status).toBe("CONFIRMED");
 
     // Ni secret ni note interne dans le fichier remis.
@@ -159,6 +162,14 @@ describe("effacement", () => {
     });
     const bystander = await customer();
     const theirs = await order({ userId: bystander.id, email: bystander.email });
+    // Journal des mails (HEP-66), dont un envoyé à une ancienne adresse du client.
+    const logged = await testDb.email.createManyAndReturn({
+      data: [
+        { template: "t", to: u.email.toUpperCase(), subject: "a" },
+        { template: "t", to: newEmail(), subject: "b", orderId: guest.id },
+        { template: "t", to: bystander.email, subject: "c" },
+      ],
+    });
 
     const { summary, propagation } = await performErasure(
       { userId: u.id, email: u.email },
@@ -175,6 +186,9 @@ describe("effacement", () => {
       customerRecordDeleted: true,
     });
     expect(await testDb.customer.count({ where: { email: u.email } })).toBe(0);
+    const kept = await testDb.email.findMany({ where: { id: { in: logged.map((m) => m.id) } } });
+    expect(kept.map((m) => m.subject)).toEqual(["c"]);
+    await testDb.email.deleteMany({ where: { id: kept[0].id } });
     expect((await testDb.dispute.findUniqueOrThrow({ where: { id: dispute.id } })).evidence).toBeNull();
     await testDb.dispute.delete({ where: { id: dispute.id } });
     expect(await testDb.returnRequest.findUniqueOrThrow({ where: { id: closedReturn.id } })).toMatchObject({
@@ -305,6 +319,7 @@ describe("registre et conservation", () => {
     expect(text).toContain(`${RETENTION.abandonedCartDays} jours`);
     expect(text).toContain(`${RETENTION.pendingNewsletterDays} jours`);
     expect(text).toContain(`${RETENTION.auditLogMonths} mois`);
+    expect(text).toMatch(new RegExp(`Journal des mails.*${RETENTION.emailLogMonths} mois`));
     expect(text).toContain(`${RETENTION.dataRequestYears} ans`);
     expect(text).toContain("anonymisées");
   });

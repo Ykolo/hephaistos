@@ -531,7 +531,7 @@ débité. `checkout.session.expired` annule la commande et libère sa clé
 d'idempotence. Mails et alertes partent **après** la réponse à Stripe.
 
 Restent le compte Stripe (HEP-57), le domaine d'envoi des mails (HEP-65 : sans
-`RESEND_API_KEY`, ils sont sautés et journalisés), le
+`RESEND_API_KEY`, ils sont sautés et inscrits dans `/admin/mails`), le
 compte Sendcloud. Le moteur de codes promo est HEP-75 : `computeTotals`
 et `createOrder` reçoivent une remise **déjà validée**, ils ne vérifient ni les
 dates ni les quotas.

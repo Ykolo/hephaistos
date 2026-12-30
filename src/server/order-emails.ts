@@ -135,7 +135,9 @@ export async function sendOrderEmail(orderId: string, template: string): Promise
     const order = await db.order.findUnique({ where: { id: orderId }, select: ORDER_SELECT });
     if (!order) return "skipped";
     const data = await dataFor(template, orderId, toOrderEmailData(order), order.publicToken);
-    return await sendTransactional(template, order.email, data, { orderId });
+    // La table de transitions n'a pas de cycle : un état n'est atteint qu'une
+    // fois, donc son mail aussi.
+    return await sendTransactional(template, order.email, data, { orderId, dedupeKey: `${template}:${orderId}` });
   } catch {
     console.warn(`[email] ${template} (commande ${orderId}) : lecture de la commande impossible`);
     return "failed";
