@@ -69,3 +69,28 @@ export function preorderNotice(shipsAt: Date | null): string {
   }
   return `Précommande — expédition prévue le ${formatLongDate(shipsAt)}.`;
 }
+
+type ShippableLine = { isPreorder: boolean; preorderShipsAt: Date | string | null };
+
+/**
+ * Panier dont un article en attend un autre (HEP-51) : tout part en un seul
+ * colis, à la date la plus lointaine. Le client doit le lire **avant** de
+ * payer. `null` quand rien n'attend : la date de chaque ligne suffit.
+ */
+export function singleShipmentNotice(lines: ShippableLine[]): string | null {
+  const preorders = lines.filter((l) => l.isPreorder);
+  if (preorders.length === 0) return null;
+  const times = preorders.map((l) => (l.preorderShipsAt ? new Date(l.preorderShipsAt).getTime() : null));
+  if (preorders.length === lines.length && new Set(times).size === 1) return null;
+
+  const known = times.filter((t) => t !== null);
+  const when =
+    known.length === times.length
+      ? `à partir du ${formatLongDate(new Date(Math.max(...known)))}`
+      : "à une date qui reste à confirmer";
+  const why =
+    preorders.length < lines.length
+      ? "les articles disponibles partiront avec la précommande"
+      : "les articles partiront avec la précommande la plus tardive";
+  return `Toute votre commande partira en un seul colis, ${when} : ${why}. Pour recevoir un article plus tôt, commandez-le séparément.`;
+}

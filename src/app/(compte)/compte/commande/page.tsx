@@ -62,6 +62,7 @@ async function OrderContent({ searchParams }: { searchParams: SearchParams }) {
         // Brouillons, refus et étiquettes annulées ne regardent pas le client (HEP-69).
         shipments={order.shipments.filter((s) => s.state === "ANNOUNCED")}
         preorderShipsAt={order.isPreorder ? order.preorderShipsAt : null}
+        itemCount={order.items.length}
         className="mb-12"
       />
 

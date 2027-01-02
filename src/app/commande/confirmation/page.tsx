@@ -138,6 +138,7 @@ async function Confirmation({ searchParams }: { searchParams: SearchParams }) {
         status={order.status}
         shipments={shipments}
         preorderShipsAt={order.isPreorder ? order.preorderShipsAt : null}
+        itemCount={order.items.length}
         className="mb-10"
       />
 

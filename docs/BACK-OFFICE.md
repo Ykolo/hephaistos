@@ -107,6 +107,9 @@ obligatoire**, et elle est annoncée au client **avant** qu'il paie.
 > Au-delà de 30 jours de retard sans nouvelle date acceptée, le client peut
 > exiger d'être remboursé.
 
+Un client qui commande aussi un produit en stock reçoit **tout en un seul
+colis**, à la date de la précommande. Le panier le lui dit avant qu'il paie.
+
 Si tu changes la date, **chaque client qui attend ce produit reçoit aussitôt un
 mail** avec l'ancienne et la nouvelle date, et la possibilité d'être remboursé.
 La fiche t'indique combien ils sont avant que tu enregistres. Ceux dont la

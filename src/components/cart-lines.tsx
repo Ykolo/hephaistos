@@ -4,7 +4,7 @@ import Link from "next/link";
 import Image from "next/image";
 import { routes } from "@/lib/routes";
 import { formatPriceCompact } from "@/lib/format";
-import { formatLongDate } from "@/lib/dates";
+import { formatLongDate, singleShipmentNotice } from "@/lib/dates";
 import { useRemoveFromCart, useSetCartQty } from "@/lib/cart-queries";
 import { track } from "@/lib/tracking/client";
 import type { CartLine } from "@/server/services/cart";
@@ -40,7 +40,10 @@ export function CartLines({
     else setQty.mutate({ slug: line.slug, qty: line.qty + delta }, { onSuccess });
   };
 
+  const shipmentNotice = singleShipmentNotice(lines);
+
   return (
+    <>
     <ul className="m-0 flex list-none flex-col gap-5 p-0">
       {lines.map((line) => {
         // Un produit peut devenir indisponible ENTRE l'ajout et l'affichage.
@@ -146,5 +149,10 @@ export function CartLines({
         );
       })}
     </ul>
+    {/* Dit dès l'ajout au panier, et répété au-dessus du bouton « Payer » (HEP-51). */}
+    {shipmentNotice && (
+      <p className="m-0 mt-5 border border-gold/40 p-3 text-[12px] leading-[1.5] text-body">{shipmentNotice}</p>
+    )}
+    </>
   );
 }

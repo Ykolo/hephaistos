@@ -436,7 +436,7 @@ le travail, les pièges identifiés et une definition of done.
 
 | Sujet | Qui | Impact si non tranché |
 | --- | --- | --- |
-| **Panier mixte** (disponible + précommande) : un colis à la date de précommande, ou deux colis ? | Jules | Bloque le lot 3. Recommandation : **un seul colis**, date annoncée avant paiement — deux colis = deux frais de port à absorber |
+| ~~Panier mixte (disponible + précommande)~~ **tranché** (HEP-51) | Un seul colis | Tout part à la date de précommande la plus lointaine, annoncée dans le panier et au-dessus du bouton de paiement (`singleShipmentNotice`), puis sur la page de suivi et dans les mails |
 | Format SKU définitif et référentiel des lots | Anita | Bloque le schéma produits du lot 2 |
 | Seuil de livraison offerte, grille poids/tarif | Jules | Bloque le lot 7 |
 | Mentions légales réelles : SIRET, capital, TVA intracom, directeur de publication | Jules | Bloque la mise en ligne. À saisir dans `/admin/reglages` (HEP-80) ; tant qu'il manque une valeur, le site affiche « à compléter » |
