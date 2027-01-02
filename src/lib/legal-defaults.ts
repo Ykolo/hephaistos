@@ -40,7 +40,7 @@ Contact : {{societe.email}} — {{societe.telephone}}
 
 Les produits proposés sont des cosmétiques. Leurs caractéristiques essentielles, leur liste d'ingrédients et leurs précautions d'emploi figurent sur chaque fiche produit. En cas d'allergie connue, lisez la liste des ingrédients avant toute commande.
 
-Les produits sont proposés dans la limite des stocks disponibles. Un produit en précommande est signalé comme tel, avec sa date d'expédition prévue.
+Les produits sont proposés dans la limite des stocks disponibles. Un produit en précommande est signalé comme tel, avec sa date d'expédition prévue. Une commande qui réunit des produits disponibles et des produits en précommande est expédiée en un seul colis, à la date de la précommande la plus tardive ; cette date est indiquée avant le paiement.
 
 # 3. Prix
 

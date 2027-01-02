@@ -6,7 +6,7 @@ import { sendPreorderShiftEmails } from "@/server/order-emails";
 import { outboxForTests } from "@/server/email";
 import type { OrderStatus, Product } from "@/generated/prisma/client";
 import { productFormSchema } from "@/lib/validation/product";
-import { preorderNotice, formatLongDate } from "@/lib/dates";
+import { preorderNotice, formatLongDate, singleShipmentNotice } from "@/lib/dates";
 import { cleanupTestProducts, createTestProduct, testDb } from "./helpers/db";
 
 const DOMAIN = "@hep42.example.test";
@@ -135,6 +135,34 @@ describe("précommande — mention affichée au client", () => {
     // date inventée ou un « Invalid Date » affiché au client.
     expect(preorderNotice(null)).toContain("à confirmer");
     expect(preorderNotice(null)).not.toContain("Invalid");
+  });
+});
+
+describe("panier mixte — un seul colis (HEP-51)", () => {
+  const stock = { isPreorder: false, preorderShipsAt: null };
+  const march = { isPreorder: true, preorderShipsAt: new Date("2027-03-01T00:00:00Z") };
+  // Le navigateur reçoit parfois la date en texte.
+  const may = { isPreorder: true, preorderShipsAt: "2027-05-10T00:00:00.000Z" };
+
+  it("prévient que les articles disponibles attendent la précommande", () => {
+    const notice = singleShipmentNotice([stock, march]);
+    expect(notice).toContain("en un seul colis, à partir du 1 mars 2027");
+    expect(notice).toContain("les articles disponibles partiront avec la précommande");
+  });
+
+  it("retient la date la plus lointaine", () => {
+    expect(singleShipmentNotice([may, march])).toContain("à partir du 10 mai 2027");
+  });
+
+  it("se tait quand rien n'attend", () => {
+    expect(singleShipmentNotice([])).toBeNull();
+    expect(singleShipmentNotice([stock, stock])).toBeNull();
+    expect(singleShipmentNotice([march])).toBeNull();
+    expect(singleShipmentNotice([march, march])).toBeNull();
+  });
+
+  it("n'invente pas de date", () => {
+    expect(singleShipmentNotice([stock, { isPreorder: true, preorderShipsAt: null }])).toContain("à confirmer");
   });
 });
 

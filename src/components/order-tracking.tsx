@@ -39,11 +39,14 @@ export function OrderTracking({
   status,
   shipments,
   preorderShipsAt,
+  itemCount = 1,
   className,
 }: {
   status: string;
   shipments: ShipmentView[];
   preorderShipsAt?: Date | null;
+  /** Articles différents dans la commande : au-delà d'un, ils s'attendent (HEP-51). */
+  itemCount?: number;
   className?: string;
 }) {
   const steps = trackingSteps(status);
@@ -75,6 +78,7 @@ export function OrderTracking({
       {preorderShipsAt && (status === "PAID" || status === "PREPARING") && (
         <p className="m-0 mt-4 text-[13px] text-muted-ink">
           Précommande : expédition prévue à partir du {formatLongDate(preorderShipsAt)}.
+          {itemCount > 1 && " Tous vos articles partiront ensemble, en un seul colis."}
         </p>
       )}
 

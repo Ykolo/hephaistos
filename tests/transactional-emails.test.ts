@@ -206,6 +206,9 @@ describe("précommande", () => {
     const mail = render("precommande-enregistree");
     expect(mail.subject).toBe("Votre précommande HF-2026-0042 est enregistrée");
     expect(mail.text).toContain("Expédition prévue à partir du 15 février 2027");
+    expect(mail.text).toContain("Tous vos articles partiront ensemble");
+    const alone = { ...ORDER, items: ORDER.items.slice(0, 1) };
+    expect(render("precommande-enregistree", { order: alone }).text).not.toContain("ensemble");
   });
 
   it("enregistrée sans date : aucune promesse inventée", () => {

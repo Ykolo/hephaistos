@@ -103,6 +103,12 @@ function summary(order: OrderEmailData): Block[] {
   ];
 }
 
+/** Précommande à plusieurs articles : ils s'attendent (HEP-51). */
+function togetherBlock(order: OrderEmailData): Block[] {
+  if (order.items.length < 2) return [];
+  return [{ kind: "paragraph", text: "Tous vos articles partiront ensemble, en un seul colis." }];
+}
+
 function followButton(order: OrderEmailData): Block {
   return { kind: "button", label: "Suivre ma commande", url: order.trackingPageUrl };
 }
@@ -172,6 +178,7 @@ const CONTENT: { [K in TemplateName]: (data: TemplateData[K]) => Content } = {
           ? `Votre paiement est accepté. Expédition prévue à partir du ${formatLongDate(order.preorderShipsAt)} : nous vous écrirons dès le départ du colis.`
           : "Votre paiement est accepté. Nous vous confirmerons la date d'expédition, et vous écrirons dès le départ du colis.",
       },
+      ...togetherBlock(order),
       ...summary(order),
       followButton(order),
     ],
@@ -226,6 +233,7 @@ const CONTENT: { [K in TemplateName]: (data: TemplateData[K]) => Content } = {
             ? "Vous n'avez rien à faire si cette date vous convient. Sinon, répondez à ce message : nous annulerons votre commande et vous rembourserons intégralement."
             : "Vous n'avez rien à faire : nous vous écrirons dès le départ du colis.",
         },
+        ...togetherBlock(order),
         ...summary(order),
         followButton(order),
       ],

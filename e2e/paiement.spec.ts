@@ -78,9 +78,8 @@ test("précommande : la date d'envoi est annoncée avant le paiement", async ({ 
   await expect.poll(() => mailsOf(order)).toEqual(["precommande-enregistree"]);
 });
 
-// HEP-51 n'est pas tranchée (un colis ou deux) : ce test fige l'état actuel,
-// une seule commande qui attend la précommande.
-test("panier mixte : une seule commande, à la date de la précommande", async ({ page }) => {
+// HEP-51 : un seul colis, à la date de la précommande — dit avant le paiement.
+test("panier mixte : un seul colis, annoncé avant de payer", async ({ page }) => {
   const email = guestEmail();
   await addToCart(page, E2E_PRODUCT.slug);
   await addToCart(page, E2E_PREORDER.slug);
@@ -88,13 +87,19 @@ test("panier mixte : une seule commande, à la date de la précommande", async (
   const main = page.getByRole("main");
   await expect(main.getByRole("link", { name: E2E_PRODUCT.name })).toBeVisible();
   await expect(main.getByRole("link", { name: E2E_PREORDER.name })).toBeVisible();
+  const notice = main.getByText(`Toute votre commande partira en un seul colis, à partir du ${E2E_PREORDER.shipsAtLabel}`);
+  await expect(notice).toHaveCount(1);
   await fillDelivery(page, email);
+  // Répété juste au-dessus du bouton « Payer ».
+  await expect(page.locator("form").filter({ has: page.getByRole("button", { name: /^Payer/ }) }).getByText("en un seul colis")).toBeVisible();
   await pay(page);
   const orders = await ordersOf(email);
   expect(orders).toHaveLength(1);
   expect(orders[0]).toMatchObject({ isPreorder: true, subtotalCents: E2E_PRODUCT.priceCents + E2E_PREORDER.priceCents });
   await confirmPayment(page, orders[0]);
   expect((await ordersOf(email))[0].status).toBe("PAID");
+  await page.goto(`/commande/confirmation?token=${orders[0].publicToken}`);
+  await expect(main.getByText("Tous vos articles partiront ensemble, en un seul colis.")).toBeVisible();
 });
 
 test("code promo : expiré, valide, puis déjà utilisé", async ({ page }) => {

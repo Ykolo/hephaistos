@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { authClient } from "@/lib/auth-client";
+import { singleShipmentNotice } from "@/lib/dates";
 import { formatPriceCompact } from "@/lib/format";
 import { track } from "@/lib/tracking/client";
 import type { PickupPoint } from "@/lib/pickup-point";
@@ -36,6 +37,7 @@ const input =
 
 export function CheckoutForm({ cart }: { cart: CartView }) {
   const { totalCents } = cart.totals;
+  const shipmentNotice = singleShipmentNotice(cart.lines);
   const disabled = cart.hasUnavailableLines;
   // Pour la mesure `begin_checkout` (HEP-94) ; aucun montant n'est envoyé au serveur.
   const lines = cart.lines;
@@ -195,6 +197,10 @@ export function CheckoutForm({ cart }: { cart: CartView }) {
         <p role="alert" className="m-0 border border-red-700/30 bg-red-50 p-3 text-[12px] leading-[1.5] text-red-700">
           {error}
         </p>
+      )}
+
+      {shipmentNotice && (
+        <p className="m-0 border border-gold/40 p-3 text-[12px] leading-[1.5] text-body">{shipmentNotice}</p>
       )}
 
       <button
